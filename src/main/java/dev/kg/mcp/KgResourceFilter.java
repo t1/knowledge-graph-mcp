@@ -14,11 +14,11 @@ import jakarta.inject.Inject;
 @ApplicationScoped
 public class KgResourceFilter implements ResourceFilter {
 
-    private final SetRegistry registry;
+    private final DatasetRegistry registry;
     private final GraphFileStore store;
 
     @Inject
-    public KgResourceFilter(SetRegistry registry, GraphFileStore store) {
+    public KgResourceFilter(DatasetRegistry registry, GraphFileStore store) {
         this.registry = registry;
         this.store = store;
     }

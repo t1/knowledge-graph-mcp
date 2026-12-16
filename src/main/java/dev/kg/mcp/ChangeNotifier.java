@@ -18,12 +18,12 @@ public class ChangeNotifier implements ChangeSink {
 
     private final ConnectionManager connections;
     private final ResourceSubscriptions subscriptions;
-    private final SetRegistry registry;
+    private final DatasetRegistry registry;
     private final GraphFileStore store;
 
     @Inject
     public ChangeNotifier(ConnectionManager connections, ResourceSubscriptions subscriptions,
-                          SetRegistry registry, GraphFileStore store) {
+                          DatasetRegistry registry, GraphFileStore store) {
         this.connections = connections;
         this.subscriptions = subscriptions;
         this.registry = registry;
@@ -32,7 +32,7 @@ public class ChangeNotifier implements ChangeSink {
 
     @Override
     public void fileChanged(Path file) {
-        for (var entry : registry.sessionsAndSetsUsingFile(file).entrySet()) {
+        for (var entry : registry.sessionsAndDatasetsUsingFile(file).entrySet()) {
             for (var set : entry.getValue()) {
                 var uri = ResourceUris.forFile(set, store, file);
                 if (!subscriptions.subscribers(uri).contains(entry.getKey())) continue;

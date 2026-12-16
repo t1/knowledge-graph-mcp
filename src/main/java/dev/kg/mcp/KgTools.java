@@ -27,12 +27,12 @@ import java.util.List;
 public class KgTools {
 
     private final GraphFileStore store;
-    private final SetRegistry registry;
+    private final DatasetRegistry registry;
     private final ChangeSink changeSink;
     private final ResourceRegistrar resourceRegistrar;
 
     @Inject
-    public KgTools(GraphFileStore store, SetRegistry registry, ChangeSink changeSink,
+    public KgTools(GraphFileStore store, DatasetRegistry registry, ChangeSink changeSink,
                    ResourceRegistrar resourceRegistrar) {
         this.store = store;
         this.registry = registry;
@@ -41,44 +41,120 @@ public class KgTools {
     }
 
     /** Test-friendly constructor without change push or resource registration. */
-    public KgTools(GraphFileStore store, SetRegistry registry) {
+    @SuppressWarnings("unused")
+    public KgTools(GraphFileStore store, DatasetRegistry registry) {
         this(store, registry, _ -> {}, (_conn, _set) -> {});
     }
 
-    @Tool(description = "List the knowledge sets owned by this session")
-    public String listSets(McpConnection conn) {
-        return String.join("\n", registry.listSets(conn.id()));
+    @Tool(description = "List the datasets loaded by this session")
+    public String listDatasets(McpConnection conn) {
+        return String.join("\n", registry.listDatasets(conn.id()));
     }
 
-    @Tool(description = "Create a new knowledge set from graph files (paths relative to the data root)")
-    public String createSet(McpConnection conn,
-                            @ToolArg(description = "name of the set") String name,
-                            @ToolArg(description = "graph files in the set") List<String> files) {
+    @Tool(description = "Create (load) a new dataset from graph files (paths relative to the data root)")
+    public String loadDataset(McpConnection conn,
+                            @ToolArg(description = "name of the dataset") String name,
+                            @ToolArg(description = "graph files in the dataset") List<String> files) {
         var paths = files.stream().map(f -> store.root().resolve(f)).toList();
-        var set = registry.createSet(conn.id(), name, store, paths);
-        set.setChangeListener(changeSink::fileChanged);
-        resourceRegistrar.register(conn, set);
-        set.sync();
-        return "created set '" + name + "' with " + files.size() + " file(s)";
+        var dataset = registry.createDataset(conn.id(), name, store, paths);
+        dataset.setChangeListener(changeSink::fileChanged);
+        resourceRegistrar.register(conn, dataset);
+        dataset.sync();
+        return "loaded dataset '" + name + "' with " + files.size() + " file(s)";
     }
 
-    @Tool(description = "List the files of a set")
-    public String listFiles(McpConnection conn, @ToolArg(description = "set name") String set) {
-        return registry.getSet(conn.id(), set)
+    @Tool(description = "Unload a dataset from this session (files on disk are untouched)")
+    public String unloadDataset(McpConnection conn,
+                               @ToolArg(description = "dataset name") String dataset) {
+        var ds = registry.getDataset(conn.id(), dataset);
+        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        for (var file : ds.get().files()) resourceRegistrar.unregisterFile(ds.get(), file);
+        registry.unloadDataset(conn.id(), dataset);
+        resourceRegistrar.notifyListChanged(conn);
+        return "unloaded dataset '" + dataset + "'";
+    }
+
+    @Tool(description = "Load an existing data-root file into a dataset")
+    public String loadFile(McpConnection conn,
+                           @ToolArg(description = "dataset name") String dataset,
+                           @ToolArg(description = "file path relative to the data root") String file) {
+        var ds = registry.getDataset(conn.id(), dataset);
+        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
+        ds.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, ds.get(), path);
+        resourceRegistrar.notifyListChanged(conn);
+        return "ok";
+    }
+
+    @Tool(description = "Unload a file from a dataset (the file stays on disk)")
+    public String unloadFile(McpConnection conn,
+                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "file path relative to the data root") String file) {
+        var ds = registry.getDataset(conn.id(), dataset);
+        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        ds.get().unloadFile(path);
+        resourceRegistrar.unregisterFile(ds.get(), path);
+        resourceRegistrar.notifyListChanged(conn);
+        return "ok";
+    }
+
+    @Tool(description = "Create a new empty Turtle file in the data root and load it into a dataset")
+    public String createFile(McpConnection conn,
+                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "file path relative to the data root") String file) {
+        var ds = registry.getDataset(conn.id(), dataset);
+        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        if (java.nio.file.Files.exists(path)) return "already exists: " + file;
+        try {
+            java.nio.file.Files.writeString(path, "");
+            store.clearDeletedMarker(path);
+        } catch (java.io.IOException e) {
+            return "error: " + e.getMessage();
+        }
+        ds.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, ds.get(), path);
+        resourceRegistrar.notifyListChanged(conn);
+        return "ok";
+    }
+
+    @Tool(description = "Delete a file from disk (writes a tombstone marker) and unload it from the dataset")
+    public String removeFile(McpConnection conn,
+                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "file path relative to the data root") String file) {
+        var ds = registry.getDataset(conn.id(), dataset);
+        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        try {
+            ds.get().removeFile(path, conn.id());
+        } catch (dev.kg.store.FileConflictException e) {
+            return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
+        }
+        resourceRegistrar.unregisterFile(ds.get(), path);
+        resourceRegistrar.notifyListChanged(conn);
+        return "ok";
+    }
+
+    @Tool(description = "List the files of a dataset")
+    public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
+        return registry.getDataset(conn.id(), dataset)
                 .map(ks -> ks.files().stream()
-                        .map(p -> store.root().relativize(p).toString())
+                        .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
                         .sorted()
                         .reduce((a, b) -> a + "\n" + b)
                         .orElse("(empty)"))
-                .orElse("no such set: " + set);
+                .orElse("no such dataset: " + dataset);
     }
 
-    @Tool(description = "Read a raw Turtle file of a set")
+    @Tool(description = "Read a raw Turtle file of a dataset")
     public String readFile(McpConnection conn,
-                           @ToolArg(description = "set name") String set,
-                           @ToolArg(description = "file in the set") String file) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+                           @ToolArg(description = "dataset name") String dataset,
+                           @ToolArg(description = "file in the dataset") String file) {
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         ks.get().sync();
         return store.load(store.root().resolve(file)).document().render();
     }
@@ -86,12 +162,12 @@ public class KgTools {
     private static final long QUERY_TIMEOUT_MS = 10_000;
     private static final int RESULT_CAP = 1_000;
 
-    @Tool(description = "Run a read-only SPARQL query (SELECT/ASK/CONSTRUCT/DESCRIBE) against a set")
+    @Tool(description = "Run a read-only SPARQL query (SELECT/ASK/CONSTRUCT/DESCRIBE) against a dataset")
     public String sparql(McpConnection conn,
-                         @ToolArg(description = "set name") String set,
+                         @ToolArg(description = "dataset name") String dataset,
                          @ToolArg(description = "SPARQL query") String query) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             UpdateFactory.create(query);
             return "read-only: UPDATE queries are not allowed";
@@ -128,15 +204,15 @@ public class KgTools {
         return sb.toString();
     }
 
-    @Tool(description = "Add a triple to a file of a set")
+    @Tool(description = "Add a triple to a file of a dataset")
     public String addTriple(McpConnection conn,
-                            @ToolArg(description = "set name") String set,
-                            @ToolArg(description = "file in the set") String file,
+                            @ToolArg(description = "dataset name") String dataset,
+                            @ToolArg(description = "file in the dataset") String file,
                             @ToolArg(description = "subject term, e.g. ex:s or <https://...>") String subject,
                             @ToolArg(description = "predicate term") String predicate,
                             @ToolArg(description = "object term") String object) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             ks.get().addTriple(store.root().resolve(file), subject, predicate, object);
             return "ok";
@@ -145,15 +221,15 @@ public class KgTools {
         }
     }
 
-    @Tool(description = "Remove a triple from a file of a set")
+    @Tool(description = "Remove a triple from a file of a dataset")
     public String removeTriple(McpConnection conn,
-                               @ToolArg(description = "set name") String set,
-                               @ToolArg(description = "file in the set") String file,
+                               @ToolArg(description = "dataset name") String dataset,
+                               @ToolArg(description = "file in the dataset") String file,
                                @ToolArg(description = "subject term") String subject,
                                @ToolArg(description = "predicate term") String predicate,
                                @ToolArg(description = "object term") String object) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             var removed = ks.get().removeTriple(store.root().resolve(file), subject, predicate, object);
             return removed ? "ok" : "not found";
@@ -162,13 +238,13 @@ public class KgTools {
         }
     }
 
-    @Tool(description = "Canonicalize a Turtle file of a set: sort statement blocks and predicate-objects, normalize whitespace, keep comments")
+    @Tool(description = "Canonicalize a Turtle file of a dataset: sort statement blocks and predicate-objects, normalize whitespace, keep comments")
     public String formatGraph(McpConnection conn,
-                              @ToolArg(description = "set name") String set,
-                              @ToolArg(description = "file in the set") String file,
+                              @ToolArg(description = "dataset name") String dataset,
+                              @ToolArg(description = "file in the dataset") String file,
                               @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             ks.get().formatFile(store.root().resolve(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
@@ -177,13 +253,13 @@ public class KgTools {
         }
     }
 
-    @Tool(description = "Append a comment line at the end of a Turtle file of a set")
+    @Tool(description = "Append a comment line at the end of a Turtle file of a dataset")
     public String addComment(McpConnection conn,
-                             @ToolArg(description = "set name") String set,
-                             @ToolArg(description = "file in the set") String file,
+                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "file in the dataset") String file,
                              @ToolArg(description = "comment text (without #)") String comment) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             ks.get().addComment(store.root().resolve(file), comment);
             return "ok";
@@ -192,12 +268,12 @@ public class KgTools {
         }
     }
 
-    @Tool(description = "Validate a Turtle file of a set: parses it and reports statement/prefix counts, or the parse error")
+    @Tool(description = "Validate a Turtle file of a dataset: parses it and reports statement/prefix counts, or the parse error")
     public String validateGraph(McpConnection conn,
-                                @ToolArg(description = "set name") String set,
-                                @ToolArg(description = "file in the set") String file) {
-        var ks = registry.getSet(conn.id(), set);
-        if (ks.isEmpty()) return "no such set: " + set;
+                                @ToolArg(description = "dataset name") String dataset,
+                                @ToolArg(description = "file in the dataset") String file) {
+        var ks = registry.getDataset(conn.id(), dataset);
+        if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             ks.get().sync();
             var doc = store.load(store.root().resolve(file)).document();

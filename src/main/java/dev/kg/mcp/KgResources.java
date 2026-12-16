@@ -17,10 +17,10 @@ import jakarta.inject.Inject;
 public class KgResources {
 
     private final GraphFileStore store;
-    private final SetRegistry registry;
+    private final DatasetRegistry registry;
 
     @Inject
-    public KgResources(GraphFileStore store, SetRegistry registry) {
+    public KgResources(GraphFileStore store, DatasetRegistry registry) {
         this.store = store;
         this.registry = registry;
     }
@@ -30,7 +30,7 @@ public class KgResources {
     public TextResourceContents readFile(McpConnection conn,
                                          @ResourceTemplateArg(name = "set") String set,
                                          @ResourceTemplateArg(name = "file") String file) {
-        var ks = registry.getSet(conn.id(), set);
+        var ks = registry.getDataset(conn.id(), set);
         if (ks.isEmpty()) throw new IllegalArgumentException("no such set: " + set);
         ks.get().sync();
         var text = store.load(store.root().resolve(file)).document().render();

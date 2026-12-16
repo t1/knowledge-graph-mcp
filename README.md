@@ -17,9 +17,13 @@ graphs stored as human-editable Turtle files.
 
 | Tool | Description |
 |---|---|
-| `listSets` | list this session's sets |
-| `createSet` | create a set from files (paths relative to the data root) |
-| `listFiles` | list files of a set |
+| `listDatasets` | list this session's datasets |
+| `loadDataset` | load a dataset from existing files (paths relative to the data root) |
+| `unloadDataset` | unload a dataset from this session (files on disk untouched) |
+| `listFiles` | list files of a dataset |
+| `loadFile` / `unloadFile` | add an existing file to / remove a file from a dataset (disk untouched) |
+| `createFile` | create a new empty Turtle file in the data root and load it |
+| `removeFile` | delete a file from disk (writes a `<file>.deleted` tombstone) and unload it |
 | `readFile` | read a raw Turtle file (comments/formatting visible) |
 | `sparql` | read-only SPARQL (SELECT/ASK/CONSTRUCT/DESCRIBE), 10s timeout, 1000-row cap; UPDATE rejected |
 | `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
@@ -27,6 +31,11 @@ graphs stored as human-editable Turtle files.
 | `formatGraph` | canonicalize a file: sort statement blocks by subject, order predicates (`a` first, then optional `predicateOrder` arg, then alphabetically), normalize whitespace, keep directives and comments |
 | `addComment` | append a `#` comment line at the end of a file |
 | `validateGraph` | parse a file and report statement/directive counts, or the parse error |
+
+Deletion uses a **tombstone**: `removeFile` writes `<file>.deleted` before removing the
+`.ttl`, so other sessions can tell "intentionally deleted" apart from "missing" — on
+their next sync a tombstoned file is dropped from their datasets. Recreating the file
+clears the tombstone.
 
 ## Concurrency & change detection
 

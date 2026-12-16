@@ -20,7 +20,7 @@ public final class ResourceUris {
      * A resource URI is visible in resources/list only to sessions that own the set
      * named in the URI and have the file in it — foreign sets stay invisible.
      */
-    public static boolean isVisibleTo(SetRegistry registry, GraphFileStore store,
+    public static boolean isVisibleTo(DatasetRegistry registry, GraphFileStore store,
                                     String connectionId, String uri) {
         if (uri == null || !uri.startsWith("kg://set/")) return false;
         var rest = uri.substring("kg://set/".length());
@@ -29,7 +29,7 @@ public final class ResourceUris {
         var set = rest.substring(0, slash);
         var file = store.root().resolve(rest.substring(slash + "/file/".length()))
                 .toAbsolutePath().normalize();
-        return registry.getSet(connectionId, set)
+        return registry.getDataset(connectionId, set)
                 .map(ks -> ks.files().stream().anyMatch(f -> f.toAbsolutePath().normalize().equals(file)))
                 .orElse(false);
     }

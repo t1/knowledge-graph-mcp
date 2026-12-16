@@ -19,7 +19,7 @@ public class KgBeans {
 
     @Produces
     @ApplicationScoped
-    SetRegistry setRegistry() {
-        return new SetRegistry();
+    DatasetRegistry setRegistry() {
+        return new DatasetRegistry();
     }
 }

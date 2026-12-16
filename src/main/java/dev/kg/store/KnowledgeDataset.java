@@ -15,7 +15,7 @@ import java.util.Map;
  * freshness ({@code lastSyncedMtime}); mutations conflict-abort when a file changed
  * on disk since the set last synced it. Reads always use the freshest shared tree.
  */
-public class KnowledgeSet {
+public class KnowledgeDataset {
 
     private final String name;
     private final GraphFileStore store;
@@ -23,10 +23,11 @@ public class KnowledgeSet {
     private final Map<Path, FileState> lastSynced = new HashMap<>();
     private java.util.function.Consumer<Path> changeListener = _ -> {};
 
-    public KnowledgeSet(String name, GraphFileStore store, Path... files) {
+    public KnowledgeDataset(String name, GraphFileStore store, Path... files) {
         this.name = name;
         this.store = store;
-        this.files = List.of(files);
+        this.files = new java.util.concurrent.CopyOnWriteArrayList<>(
+                java.util.Arrays.stream(files).map(this::normalize).toList());
     }
 
     public String name() {
@@ -42,16 +43,49 @@ public class KnowledgeSet {
         this.changeListener = listener;
     }
 
-    /** Reloads files whose state (mtime+size) changed and marks the set synced up to now. */
+    /** Reloads files whose state (mtime+size) changed and marks the dataset synced up to now. */
     public void sync() {
         for (var file : files) {
+            var normalized = normalize(file);
+            if (!java.nio.file.Files.exists(normalized) && store.isMarkedDeleted(normalized)) {
+                files.remove(normalized);
+                lastSynced.remove(normalized);
+                changeListener.accept(normalized);
+                continue;
+            }
             var loaded = store.load(file);
             if (store.hasChangedSince(file, loaded.state())) {
                 loaded = store.reload(file);
-                changeListener.accept(normalize(file));
+                changeListener.accept(normalized);
             }
-            lastSynced.put(normalize(file), loaded.state());
+            lastSynced.put(normalized, loaded.state());
         }
+    }
+
+    /** Adds an existing file to this dataset, marked synced at its current state. */
+    public void loadFile(Path file) {
+        var normalized = normalize(file);
+        if (!files.contains(normalized)) files.add(normalized);
+        lastSynced.put(normalized, store.state(file));
+    }
+
+    /** Removes a file from this dataset without touching it on disk. */
+    public void unloadFile(Path file) {
+        var normalized = normalize(file);
+        files.remove(normalized);
+        lastSynced.remove(normalized);
+    }
+
+    /**
+     * Deletes a file from disk (with tombstone) and unloads it from this dataset.
+     * Conflict-aborts if the file changed on disk since this dataset last synced it.
+     */
+    @SuppressWarnings("unused")
+    public void removeFile(Path file, String actor) {
+        withLockedFile(file, loaded -> {
+            store.deleteFile(file, actor);
+            unloadFile(file);
+        });
     }
 
     /**

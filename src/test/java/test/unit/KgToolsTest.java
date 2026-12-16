@@ -1,7 +1,7 @@
 package test.unit;
 
 import dev.kg.mcp.KgTools;
-import dev.kg.mcp.SetRegistry;
+import dev.kg.mcp.DatasetRegistry;
 import dev.kg.store.GraphFileStore;
 import io.quarkiverse.mcp.server.InitialRequest;
 import io.quarkiverse.mcp.server.McpConnection;
@@ -28,7 +28,7 @@ class KgToolsTest {
     }
 
     private KgTools tools() {
-        return new KgTools(new GraphFileStore(dir), new SetRegistry());
+        return new KgTools(new GraphFileStore(dir), new DatasetRegistry());
     }
 
     private Path writeGraph() throws Exception {
@@ -44,8 +44,8 @@ class KgToolsTest {
         writeGraph();
         var tools = tools();
 
-        var created = tools.createSet(new FakeConnection("s1"), "work", List.of("a.ttl"));
-        var sets = tools.listSets(new FakeConnection("s1"));
+        var created = tools.loadDataset(new FakeConnection("s1"), "work", List.of("a.ttl"));
+        var sets = tools.listDatasets(new FakeConnection("s1"));
         var files = tools.listFiles(new FakeConnection("s1"), "work");
 
         then(created).contains("work");
@@ -57,7 +57,7 @@ class KgToolsTest {
         var file = writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var result = tools.addTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
 
@@ -69,7 +69,7 @@ class KgToolsTest {
         writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var select = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> SELECT ?o WHERE { ex:s ex:p ?o }");
         var update = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> DELETE WHERE { ex:s ex:p ?o }");
@@ -82,7 +82,7 @@ class KgToolsTest {
         var file = writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
         var read = tools.readFile(conn, "work", "a.ttl"); // sync
         then(read).contains("ex:p");
         Files.writeString(file, """
@@ -98,11 +98,11 @@ class KgToolsTest {
     @Test void shouldRejectForeignSet() throws Exception {
         writeGraph();
         var tools = tools();
-        tools.createSet(new FakeConnection("s1"), "work", List.of("a.ttl"));
+        tools.loadDataset(new FakeConnection("s1"), "work", List.of("a.ttl"));
 
         var result = tools.listFiles(new FakeConnection("s2"), "work");
 
-        then(result).contains("no such set");
+        then(result).contains("no such dataset");
     }
 
     @Test void shouldFormatGraphViaTool() throws Exception {
@@ -114,7 +114,7 @@ class KgToolsTest {
                 """);
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var result = tools.formatGraph(conn, "work", "a.ttl", null);
 
@@ -132,7 +132,7 @@ class KgToolsTest {
                 """);
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var result = tools.formatGraph(conn, "work", "a.ttl", List.of("ex:name"));
 
@@ -146,7 +146,7 @@ class KgToolsTest {
         var file = writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var result = tools.addComment(conn, "work", "a.ttl", "a note");
 
@@ -158,7 +158,7 @@ class KgToolsTest {
         var file = writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
         tools.addTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
 
         var removed = tools.removeTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
@@ -173,7 +173,7 @@ class KgToolsTest {
         var file = writeGraph();
         var tools = tools();
         var conn = new FakeConnection("s1");
-        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var valid = tools.validateGraph(conn, "work", "a.ttl");
         Files.writeString(file, "ex:s ex:p .\n");
@@ -181,5 +181,47 @@ class KgToolsTest {
 
         then(valid).contains("valid");
         then(invalid).contains("invalid");
+    }
+
+    @Test void shouldUnloadDatasetViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        var result = tools.unloadDataset(conn, "work");
+        var again = tools.unloadDataset(conn, "work");
+
+        then(result).contains("unloaded dataset 'work'");
+        then(tools.listDatasets(conn)).isEmpty();
+        then(again).contains("no such dataset");
+        then(Files.exists(file)).isTrue(); // file untouched
+    }
+
+    @Test void shouldLoadUnloadCreateRemoveFileViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        then(tools.unloadFile(conn, "work", "a.ttl")).isEqualTo("ok");
+        then(tools.listFiles(conn, "work")).contains("(empty)");
+        then(tools.loadFile(conn, "work", "a.ttl")).isEqualTo("ok");
+        then(tools.listFiles(conn, "work")).contains("a.ttl");
+
+        var created = dir.resolve("new.ttl");
+        then(tools.createFile(conn, "work", "new.ttl")).isEqualTo("ok");
+        then(Files.exists(created)).isTrue();
+        then(tools.createFile(conn, "work", "new.ttl")).contains("already exists");
+
+        then(tools.removeFile(conn, "work", "a.ttl")).isEqualTo("ok");
+        then(Files.exists(file)).isFalse();
+        then(Files.exists(dir.resolve("a.ttl.deleted"))).isTrue();
+
+        Files.writeString(file, "ex:s ex:p ex:external .\n"); // stale relative to nothing: reload then conflict
+        tools.loadFile(conn, "work", "a.ttl");
+        tools.readFile(conn, "work", "a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:changed .\n");
+        then(tools.removeFile(conn, "work", "a.ttl")).startsWith("CONFLICT");
     }
 }

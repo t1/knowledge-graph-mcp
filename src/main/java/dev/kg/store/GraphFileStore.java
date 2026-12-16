@@ -81,6 +81,38 @@ public class GraphFileStore {
         return !state(file).equals(known);
     }
 
+    /** Tombstone marker path for a deleted file: {@code <file>.deleted}. */
+    public Path deletedMarker(Path file) {
+        var path = normalize(file);
+        return path.resolveSibling(path.getFileName() + ".deleted");
+    }
+
+    /** True if the file was intentionally deleted (tombstone exists), not merely missing. */
+    public boolean isMarkedDeleted(Path file) {
+        return Files.exists(deletedMarker(file));
+    }
+
+    public void clearDeletedMarker(Path file) {
+        try {
+            Files.deleteIfExists(deletedMarker(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Deletes a file atomically-ish: writes a tombstone first, then removes the file. */
+    public void deleteFile(Path file, String actor) {
+        var path = normalize(file);
+        try {
+            Files.writeString(deletedMarker(path),
+                    java.time.Instant.now() + " deleted by " + actor + "\n");
+            Files.delete(path);
+            loaded.remove(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** In-process lock for a file, shared by all sets in this server process. */
     public ReentrantLock lockFor(Path file) {
         return locks.computeIfAbsent(normalize(file), _ -> new ReentrantLock());

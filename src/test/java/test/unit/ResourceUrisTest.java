@@ -1,7 +1,7 @@
 package test.unit;
 
 import dev.kg.mcp.ResourceUris;
-import dev.kg.mcp.SetRegistry;
+import dev.kg.mcp.DatasetRegistry;
 import dev.kg.store.GraphFileStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,10 +19,10 @@ class ResourceUrisTest {
     @Test
     void uriRoundTripsThroughVisibility() {
         var store = new GraphFileStore(dir);
-        var registry = new SetRegistry();
+        var registry = new DatasetRegistry();
         var file = dir.resolve("a.ttl");
-        registry.createSet("session-a", "work", store, List.of(file));
-        registry.createSet("session-b", "other", store, List.of(dir.resolve("b.ttl")));
+        registry.createDataset("session-a", "work", store, List.of(file));
+        registry.createDataset("session-b", "other", store, List.of(dir.resolve("b.ttl")));
 
         var uri = ResourceUris.forFile("work", store, file);
 

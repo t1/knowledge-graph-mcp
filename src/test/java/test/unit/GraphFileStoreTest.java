@@ -80,4 +80,28 @@ class GraphFileStoreTest {
         }
         then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
     }
+
+    @Test void shouldDeleteWithTombstone() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        store.load(file);
+
+        store.deleteFile(file, "session-a");
+
+        then(Files.exists(file)).isFalse();
+        then(store.isMarkedDeleted(file)).isTrue();
+        then(Files.readString(store.deletedMarker(file))).contains("session-a");
+    }
+
+    @Test void shouldClearTombstone() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        store.deleteFile(file, "session-a");
+
+        store.clearDeletedMarker(file);
+
+        then(store.isMarkedDeleted(file)).isFalse();
+    }
 }

@@ -1,10 +1,21 @@
 package dev.kg.mcp;
 
-import dev.kg.store.KnowledgeSet;
+import dev.kg.store.KnowledgeDataset;
 import io.quarkiverse.mcp.server.McpConnection;
 
-/** Registers the concrete MCP resources of a newly created set. */
+import java.nio.file.Path;
+
+/** Registers the concrete MCP resources of a dataset. */
 public interface ResourceRegistrar {
 
-    void register(McpConnection conn, KnowledgeSet set);
+    void register(McpConnection conn, KnowledgeDataset dataset);
+
+    default void registerFile(McpConnection conn, KnowledgeDataset dataset, Path file) {
+    }
+
+    default void unregisterFile(KnowledgeDataset dataset, Path file) {
+    }
+
+    default void notifyListChanged(McpConnection conn) {
+    }
 }
