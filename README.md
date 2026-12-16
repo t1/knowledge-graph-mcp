@@ -26,13 +26,15 @@ graphs stored as human-editable Turtle files.
 | `removeTriple` | remove a triple; drops the block if it becomes empty |
 | `formatGraph` | canonicalize a file: sort statement blocks by subject, order predicates (`a` first, then optional `predicateOrder` arg, then alphabetically), normalize whitespace, keep directives and comments |
 | `addComment` | append a `#` comment line at the end of a file |
+| `validateGraph` | parse a file and report statement/directive counts, or the parse error |
 
 ## Concurrency & change detection
 
 - Sidecar `<file>.lock` files give cross-process mutual exclusion; an in-process lock
   covers threads.
-- Every access checks the file mtime: reads reload silently (never stale); mutations
-  **conflict-abort** if the file changed since the set last synced — re-read and retry.
+- Every access checks the file state (**mtime + size**): reads reload silently (never
+  stale); mutations **conflict-abort** if the file changed since the set last synced —
+  re-read and retry.
 - Files are exposed as MCP resources (`kg://set/{set}/file/{file}`, template listed
   under `resourceTemplates`); when a change is detected, affected sessions receive
   `notifications/resources/updated` with the resource URI.

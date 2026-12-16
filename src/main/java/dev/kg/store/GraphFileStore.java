@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.FileTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -50,7 +49,7 @@ public class GraphFileStore {
     private LoadedFile readFile(Path path) {
         try {
             var text = Files.readString(path);
-            return new LoadedFile(path, TurtleDocument.parse(text), mtime(path));
+            return new LoadedFile(path, TurtleDocument.parse(text), state(path));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -62,22 +61,24 @@ public class GraphFileStore {
             var tmp = Files.createTempFile(root, ".tmp-", ".ttl");
             Files.writeString(tmp, loadedFile.document().render());
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            loaded.put(path, new LoadedFile(path, loadedFile.document(), mtime(path)));
+            loaded.put(path, new LoadedFile(path, loadedFile.document(), state(path)));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    public FileTime mtime(Path file) {
+    /** Current mtime+size of a file. */
+    public FileState state(Path file) {
         try {
-            return Files.getLastModifiedTime(normalize(file));
+            var path = normalize(file);
+            return new FileState(Files.getLastModifiedTime(path), Files.size(path));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    public boolean hasChangedSince(Path file, FileTime known) {
-        return !mtime(file).equals(known);
+    public boolean hasChangedSince(Path file, FileState known) {
+        return !state(file).equals(known);
     }
 
     /** In-process lock for a file, shared by all sets in this server process. */

@@ -187,4 +187,19 @@ public class KgTools {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
+
+    @Tool(description = "Validate a Turtle file of a set: parses it and reports statement/prefix counts, or the parse error")
+    public String validateGraph(McpConnection conn,
+                                @ToolArg(description = "set name") String set,
+                                @ToolArg(description = "file in the set") String file) {
+        var ks = registry.getSet(conn.id(), set);
+        if (ks.isEmpty()) return "no such set: " + set;
+        try {
+            ks.get().sync();
+            var doc = store.load(store.root().resolve(file)).document();
+            return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
+        } catch (dev.kg.turtle.TurtleParseException e) {
+            return "invalid: " + e.getMessage();
+        }
+    }
 }

@@ -6,7 +6,6 @@ import org.apache.jena.query.DatasetFactory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +20,7 @@ public class KnowledgeSet {
     private final String name;
     private final GraphFileStore store;
     private final List<Path> files;
-    private final Map<Path, FileTime> lastSynced = new HashMap<>();
+    private final Map<Path, FileState> lastSynced = new HashMap<>();
     private java.util.function.Consumer<Path> changeListener = _ -> {};
 
     public KnowledgeSet(String name, GraphFileStore store, Path... files) {
@@ -43,15 +42,15 @@ public class KnowledgeSet {
         this.changeListener = listener;
     }
 
-    /** Reloads files whose mtime changed and marks the set synced up to now. */
+    /** Reloads files whose state (mtime+size) changed and marks the set synced up to now. */
     public void sync() {
         for (var file : files) {
             var loaded = store.load(file);
-            if (store.hasChangedSince(file, loaded.mtime())) {
+            if (store.hasChangedSince(file, loaded.state())) {
                 loaded = store.reload(file);
                 changeListener.accept(normalize(file));
             }
-            lastSynced.put(normalize(file), loaded.mtime());
+            lastSynced.put(normalize(file), loaded.state());
         }
     }
 
@@ -63,7 +62,7 @@ public class KnowledgeSet {
         withLockedFile(file, loaded -> {
             loaded.document().addTriple(subject, predicate, object);
             store.save(file, loaded);
-            lastSynced.put(normalize(file), store.mtime(file));
+            lastSynced.put(normalize(file), store.state(file));
         });
     }
 
@@ -78,7 +77,7 @@ public class KnowledgeSet {
             removed.set(loaded.document().removeTriple(subject, predicate, object));
             if (removed.get()) {
                 store.save(file, loaded);
-                lastSynced.put(normalize(file), store.mtime(file));
+                lastSynced.put(normalize(file), store.state(file));
             }
         });
         return removed.get();
@@ -115,7 +114,7 @@ public class KnowledgeSet {
         withLockedFile(file, loaded -> {
             loaded.document().format(predicateOrder);
             store.save(file, loaded);
-            lastSynced.put(normalize(file), store.mtime(file));
+            lastSynced.put(normalize(file), store.state(file));
         });
     }
 
@@ -124,7 +123,7 @@ public class KnowledgeSet {
         withLockedFile(file, loaded -> {
             loaded.document().addComment(comment);
             store.save(file, loaded);
-            lastSynced.put(normalize(file), store.mtime(file));
+            lastSynced.put(normalize(file), store.state(file));
         });
     }
 

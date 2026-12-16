@@ -41,7 +41,7 @@ class GraphFileStoreTest {
                 @prefix ex: <https://ex/> .
                 ex:s ex:p ex:o .
                 """);
-        then(store.mtime(file)).isEqualTo(loaded.mtime());
+        then(store.state(file)).isEqualTo(store.load(file).state());
     }
 
     @Test void shouldDetectExternalModificationByMtime() throws Exception {
@@ -52,7 +52,19 @@ class GraphFileStoreTest {
 
         Files.writeString(file, "ex:s ex:p ex:other .\n");
 
-        then(store.hasChangedSince(file, loaded.mtime())).isTrue();
+        then(store.hasChangedSince(file, loaded.state())).isTrue();
+    }
+
+    @Test void shouldDetectChangeWhenOnlySizeDiffers() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        var loaded = store.load(file);
+        var state = loaded.state();
+        Files.writeString(file, "ex:s ex:p ex:changed .\n");
+        Files.setLastModifiedTime(file, state.mtime()); // same mtime, different size
+
+        then(store.hasChangedSince(file, state)).isTrue();
     }
 
     @Test void shouldLockViaSidecarFile() throws Exception {

@@ -153,4 +153,33 @@ class KgToolsTest {
         then(result).contains("ok");
         then(Files.readString(file)).endsWith("# a note\n");
     }
+
+    @Test void shouldRemoveTripleViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+        tools.addTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
+
+        var removed = tools.removeTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
+        var again = tools.removeTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
+
+        then(removed).contains("ok");
+        then(Files.readString(file)).doesNotContain("ex:q");
+        then(again).contains("not found");
+    }
+
+    @Test void shouldValidateGraphViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var valid = tools.validateGraph(conn, "work", "a.ttl");
+        Files.writeString(file, "ex:s ex:p .\n");
+        var invalid = tools.validateGraph(conn, "work", "a.ttl");
+
+        then(valid).contains("valid");
+        then(invalid).contains("invalid");
+    }
 }
