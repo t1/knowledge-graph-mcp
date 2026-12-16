@@ -29,17 +29,20 @@ public class KgTools {
     private final GraphFileStore store;
     private final SetRegistry registry;
     private final ChangeSink changeSink;
+    private final ResourceRegistrar resourceRegistrar;
 
     @Inject
-    public KgTools(GraphFileStore store, SetRegistry registry, ChangeSink changeSink) {
+    public KgTools(GraphFileStore store, SetRegistry registry, ChangeSink changeSink,
+                   ResourceRegistrar resourceRegistrar) {
         this.store = store;
         this.registry = registry;
         this.changeSink = changeSink;
+        this.resourceRegistrar = resourceRegistrar;
     }
 
-    /** Test-friendly constructor without change push. */
+    /** Test-friendly constructor without change push or resource registration. */
     public KgTools(GraphFileStore store, SetRegistry registry) {
-        this(store, registry, _ -> {});
+        this(store, registry, _ -> {}, (_conn, _set) -> {});
     }
 
     @Tool(description = "List the knowledge sets owned by this session")
@@ -54,6 +57,7 @@ public class KgTools {
         var paths = files.stream().map(f -> store.root().resolve(f)).toList();
         var set = registry.createSet(conn.id(), name, store, paths);
         set.setChangeListener(changeSink::fileChanged);
+        resourceRegistrar.register(conn, set);
         set.sync();
         return "created set '" + name + "' with " + files.size() + " file(s)";
     }

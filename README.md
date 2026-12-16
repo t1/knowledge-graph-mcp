@@ -35,9 +35,11 @@ graphs stored as human-editable Turtle files.
 - Every access checks the file state (**mtime + size**): reads reload silently (never
   stale); mutations **conflict-abort** if the file changed since the set last synced —
   re-read and retry.
-- Files are exposed as MCP resources (`kg://set/{set}/file/{file}`, template listed
-  under `resourceTemplates`); when a change is detected, affected sessions receive
-  `notifications/resources/updated` with the resource URI.
+- Files are exposed as MCP resources: concrete entries in `resources/list`
+  (`kg://set/<set>/<file>` per set file, visible only to the owning session) plus the
+  `kg://set/{set}/file/{file}` template for reads. Clients `resources/subscribe` to a
+  URI and receive `notifications/resources/updated` when the file changes.
+- `notifications/resources/list_changed` is sent to a session when its sets gain files.
 
 ## Build & run
 
