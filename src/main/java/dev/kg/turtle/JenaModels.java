@@ -6,6 +6,7 @@ import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.ResourceFactory;
+import org.apache.jena.vocabulary.RDF;
 
 /**
  * Projects a parsed {@link TurtleDocument} into a Jena {@link Model}. Jena never
@@ -34,6 +35,7 @@ class JenaModels {
     }
 
     private static Property toProperty(TurtleDocument doc, Term term) {
+        if (term.raw().equals("a")) return RDF.type;
         return ResourceFactory.createProperty(toIri(doc, term));
     }
 

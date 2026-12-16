@@ -5,6 +5,7 @@ import dev.kg.turtle.TurtleDocument;
 import java.io.StringReader;
 
 import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.vocabulary.RDF;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.BDDAssertions.then;
@@ -66,5 +67,16 @@ class TurtleToJenaTest {
         jena.read(new StringReader(input), null, "TTL");
 
         then(ours.isIsomorphicWith(jena)).isTrue();
+    }
+
+    @Test void shouldMapKeywordAToRdfType() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s a ex:Thing .
+                """);
+
+        var model = doc.toJenaModel();
+
+        then(model.listStatements().next().getPredicate()).isEqualTo(RDF.type);
     }
 }
