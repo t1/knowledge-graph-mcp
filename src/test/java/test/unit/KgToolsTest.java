@@ -1,0 +1,107 @@
+package test.unit;
+
+import dev.kg.mcp.KgTools;
+import dev.kg.mcp.SetRegistry;
+import dev.kg.store.GraphFileStore;
+import io.quarkiverse.mcp.server.InitialRequest;
+import io.quarkiverse.mcp.server.McpConnection;
+import io.quarkiverse.mcp.server.McpLog;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.BDDAssertions.then;
+
+class KgToolsTest {
+
+    @TempDir Path dir;
+
+    private record FakeConnection(String id) implements McpConnection {
+        @Override public Status status() { return Status.IN_OPERATION; }
+        @Override public InitialRequest initialRequest() { return null; }
+        @Override public McpLog.LogLevel logLevel() { return McpLog.LogLevel.INFO; }
+        @Override public String serverName() { return "test"; }
+        @Override public boolean isTransient() { return false; }
+    }
+
+    private KgTools tools() {
+        return new KgTools(new GraphFileStore(dir), new SetRegistry());
+    }
+
+    private Path writeGraph() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o .
+                """);
+        return file;
+    }
+
+    @Test void shouldCreateSetAndListFiles() throws Exception {
+        writeGraph();
+        var tools = tools();
+
+        var created = tools.createSet(new FakeConnection("s1"), "work", List.of("a.ttl"));
+        var sets = tools.listSets(new FakeConnection("s1"));
+        var files = tools.listFiles(new FakeConnection("s1"), "work");
+
+        then(created).contains("work");
+        then(sets).contains("work");
+        then(files).contains("a.ttl");
+    }
+
+    @Test void shouldAddTripleViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var result = tools.addTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
+
+        then(result).contains("ok");
+        then(Files.readString(file)).contains("ex:q ex:u");
+    }
+
+    @Test void shouldRunReadOnlySparql() throws Exception {
+        writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var select = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> SELECT ?o WHERE { ex:s ex:p ?o }");
+        var update = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> DELETE WHERE { ex:s ex:p ?o }");
+
+        then(select).contains("https://ex/o");
+        then(update).contains("read-only");
+    }
+
+    @Test void shouldReturnConflictOnExternalChange() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+        var read = tools.readFile(conn, "work", "a.ttl"); // sync
+        then(read).contains("ex:p");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:other .
+                """);
+
+        var result = tools.addTriple(conn, "work", "a.ttl", "ex:s", "ex:q", "ex:u");
+
+        then(result).contains("CONFLICT");
+    }
+
+    @Test void shouldRejectForeignSet() throws Exception {
+        writeGraph();
+        var tools = tools();
+        tools.createSet(new FakeConnection("s1"), "work", List.of("a.ttl"));
+
+        var result = tools.listFiles(new FakeConnection("s2"), "work");
+
+        then(result).contains("no such set");
+    }
+}

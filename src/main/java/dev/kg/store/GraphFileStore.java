@@ -1,0 +1,108 @@
+package dev.kg.store;
+
+import dev.kg.turtle.TurtleDocument;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * Loads and saves graph files. Tracks mtimes for change detection and combines an
+ * in-process lock with a cross-process sidecar {@code .lock} file.
+ */
+public class GraphFileStore {
+
+    private final Path root;
+    private final Map<Path, ReentrantLock> locks = new ConcurrentHashMap<>();
+    private final Map<Path, LoadedFile> loaded = new ConcurrentHashMap<>();
+
+    public GraphFileStore(Path root) {
+        this.root = root;
+    }
+
+    public Path root() {
+        return root;
+    }
+
+    public LoadedFile load(Path file) {
+        var path = normalize(file);
+        return loaded.computeIfAbsent(path, this::readFile);
+    }
+
+    /** Re-reads a file from disk, replacing the cached tree (external change). */
+    public LoadedFile reload(Path file) {
+        var path = normalize(file);
+        var fresh = readFile(path);
+        loaded.put(path, fresh);
+        return fresh;
+    }
+
+    private LoadedFile readFile(Path path) {
+        try {
+            var text = Files.readString(path);
+            return new LoadedFile(path, TurtleDocument.parse(text), mtime(path));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public void save(Path file, LoadedFile loadedFile) {
+        var path = normalize(file);
+        try {
+            var tmp = Files.createTempFile(root, ".tmp-", ".ttl");
+            Files.writeString(tmp, loadedFile.document().render());
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            loaded.put(path, new LoadedFile(path, loadedFile.document(), mtime(path)));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public FileTime mtime(Path file) {
+        try {
+            return Files.getLastModifiedTime(normalize(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public boolean hasChangedSince(Path file, FileTime known) {
+        return !mtime(file).equals(known);
+    }
+
+    /** In-process lock for a file, shared by all sets in this server process. */
+    public ReentrantLock lockFor(Path file) {
+        return locks.computeIfAbsent(normalize(file), _ -> new ReentrantLock());
+    }
+
+    /**
+     * Cross-process exclusive lock on the sidecar {@code <file>.lock}.
+     *
+     * @return the lock, or null if another process holds it
+     */
+    public FileLock acquireSidecarLock(Path file) throws IOException {
+        var lockFile = normalize(file).resolveSibling(normalize(file).getFileName() + ".lock");
+        var channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        try {
+            return channel.tryLock();
+        } catch (OverlappingFileLockException e) {
+            // same JVM already holds a lock on this file
+            channel.close();
+            return null;
+        }
+    }
+
+    private Path normalize(Path file) {
+        return file.toAbsolutePath().normalize();
+    }
+}

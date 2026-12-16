@@ -1,0 +1,71 @@
+package test.unit;
+
+import dev.kg.store.GraphFileStore;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.BDDAssertions.then;
+
+class GraphFileStoreTest {
+
+    @TempDir Path dir;
+
+    @Test void shouldLoadFileIntoTreeAndRenderIdentically() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                # header
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o .
+                """);
+        var store = new GraphFileStore(dir);
+
+        var loaded = store.load(file);
+
+        then(loaded.document().render()).isEqualTo(Files.readString(file));
+        then(loaded.document().statements()).hasSize(1);
+    }
+
+    @Test void shouldSaveAtomically() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "@prefix ex: <https://ex/> .\n");
+        var store = new GraphFileStore(dir);
+        var loaded = store.load(file);
+
+        loaded.document().addTriple("ex:s", "ex:p", "ex:o");
+        store.save(file, loaded);
+
+        then(Files.readString(file)).isEqualTo("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o .
+                """);
+        then(store.mtime(file)).isEqualTo(loaded.mtime());
+    }
+
+    @Test void shouldDetectExternalModificationByMtime() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        var loaded = store.load(file);
+
+        Files.writeString(file, "ex:s ex:p ex:other .\n");
+
+        then(store.hasChangedSince(file, loaded.mtime())).isTrue();
+    }
+
+    @Test void shouldLockViaSidecarFile() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+
+        try (var first = store.acquireSidecarLock(file)) {
+            then(first).isNotNull();
+            try (var second = store.acquireSidecarLock(file)) {
+                then(second).isNull();
+            }
+        }
+        then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
+    }
+}

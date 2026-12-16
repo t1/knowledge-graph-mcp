@@ -1,0 +1,55 @@
+# knowledge-graph-mcp
+
+A Quarkus-based MCP (Model Context Protocol) server for working with RDF knowledge
+graphs stored as human-editable Turtle files.
+
+## Concepts
+
+- **Graph file** — a `*.ttl` file under the data root (`kg.data.root`, default `data/`).
+  Files are parsed into a rich tree that preserves comments, whitespace and ordering;
+  they are never re-serialized from a semantic model.
+- **Set** — a named working collection of graph files, owned by one MCP session.
+  Sessions cannot see or access each other's sets.
+- Jena is used only as a read-only SPARQL engine over a model built *from* our parsed
+  trees — it never parses file text itself.
+
+## Tools
+
+| Tool | Description |
+|---|---|
+| `listSets` | list this session's sets |
+| `createSet` | create a set from files (paths relative to the data root) |
+| `listFiles` | list files of a set |
+| `readFile` | read a raw Turtle file (comments/formatting visible) |
+| `sparql` | read-only SPARQL (SELECT/ASK/CONSTRUCT/DESCRIBE), 10s timeout, 1000-row cap; UPDATE rejected |
+| `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
+| `removeTriple` | remove a triple; drops the block if it becomes empty |
+
+## Concurrency & change detection
+
+- Sidecar `<file>.lock` files give cross-process mutual exclusion; an in-process lock
+  covers threads.
+- Every access checks the file mtime: reads reload silently (never stale); mutations
+  **conflict-abort** if the file changed since the set last synced — re-read and retry.
+- Files are exposed as MCP resources; external changes are pushed to subscribed
+  clients via `notifications/resources/updated`.
+
+## Build & run
+
+```bash
+/maven test        # unit tests (test.unit package)
+/maven package     # builds target/quarkus-app/quarkus-run.jar
+java -jar target/quarkus-app/quarkus-run.jar   # stdio MCP server
+```
+
+Dev mode: `quarkus_start` (the server speaks MCP on stdio, so there is no HTTP port).
+
+## Stack
+
+- Quarkus 4.0.2, JDK 25
+- `io.quarkiverse.mcp:quarkus-mcp-server-stdio` 3.0.0.Beta1 (stdio transport; SSE/HTTP planned)
+- Apache Jena 6.3.0 (`jena-arq`) for SPARQL
+
+Guides: [Quarkus MCP server guide](https://docs.quarkiverse.io/quarkus-mcp-server/dev/index.html),
+[Quarkus getting started](https://quarkus.io/guides/getting-started),
+[Jena ARQ](https://jena.apache.org/documentation/query/index.html)

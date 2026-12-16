@@ -1,0 +1,35 @@
+package dev.kg.mcp;
+
+import dev.kg.store.GraphFileStore;
+import dev.kg.store.KnowledgeSet;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Session-scoped registry of knowledge sets. Keyed by MCP connection (session) id:
+ * a session can only ever see and access its own sets — a foreign set name is
+ * indistinguishable from a non-existent one.
+ */
+public class SetRegistry {
+
+    private final Map<String, Map<String, KnowledgeSet>> bySession = new ConcurrentHashMap<>();
+
+    public KnowledgeSet createSet(String sessionId, String name, GraphFileStore store, List<Path> files) {
+        var sets = bySession.computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>());
+        var set = new KnowledgeSet(name, store, files.toArray(Path[]::new));
+        sets.put(name, set);
+        return set;
+    }
+
+    public Optional<KnowledgeSet> getSet(String sessionId, String name) {
+        return Optional.ofNullable(bySession.getOrDefault(sessionId, Map.of()).get(name));
+    }
+
+    public List<String> listSets(String sessionId) {
+        return bySession.getOrDefault(sessionId, Map.of()).keySet().stream().sorted().toList();
+    }
+}
