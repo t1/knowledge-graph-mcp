@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-
 /**
  * Session-scoped registry of knowledge sets. Keyed by MCP connection (session) id:
  * a session can only ever see and access its own sets — a foreign set name is
@@ -31,5 +30,23 @@ public class SetRegistry {
 
     public List<String> listSets(String sessionId) {
         return bySession.getOrDefault(sessionId, Map.of()).keySet().stream().sorted().toList();
+    }
+
+    /**
+     * Maps each session id to the sorted names of its sets that contain the given file.
+     * Used to push change notifications to every session affected by a file change.
+     */
+    public Map<String, List<String>> sessionsAndSetsUsingFile(Path file) {
+        var normalized = file.toAbsolutePath().normalize();
+        var result = new java.util.TreeMap<String, List<String>>();
+        for (var entry : bySession.entrySet()) {
+            var sets = entry.getValue().values().stream()
+                    .filter(set -> set.files().stream().anyMatch(f -> f.toAbsolutePath().normalize().equals(normalized)))
+                    .map(KnowledgeSet::name)
+                    .sorted()
+                    .toList();
+            if (!sets.isEmpty()) result.put(entry.getKey(), sets);
+        }
+        return result;
     }
 }

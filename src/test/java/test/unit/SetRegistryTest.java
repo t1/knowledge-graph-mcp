@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.BDDAssertions.then;
 
@@ -32,5 +33,21 @@ class SetRegistryTest {
         then(registry.getSet("session-b", "work")).isEmpty();
         then(registry.getSet("session-a", "work")).isPresent();
         then(registry.getSet("session-a", "nope")).isEmpty();
+    }
+
+    @Test void shouldFindSessionsAndSetsUsingFile() {
+        var registry = new SetRegistry();
+        var store = new GraphFileStore(dir);
+        var shared = dir.resolve("shared.ttl");
+        registry.createSet("session-a", "work", store, List.of(shared));
+        registry.createSet("session-a", "other", store, List.of(shared));
+        registry.createSet("session-b", "work", store, List.of(shared));
+        registry.createSet("session-c", "work", store, List.of(dir.resolve("solo.ttl")));
+
+        var result = registry.sessionsAndSetsUsingFile(shared);
+
+        then(result).isEqualTo(Map.of(
+                "session-a", List.of("other", "work"),
+                "session-b", List.of("work")));
     }
 }

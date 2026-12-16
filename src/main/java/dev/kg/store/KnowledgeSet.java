@@ -22,6 +22,7 @@ public class KnowledgeSet {
     private final GraphFileStore store;
     private final List<Path> files;
     private final Map<Path, FileTime> lastSynced = new HashMap<>();
+    private java.util.function.Consumer<Path> changeListener = _ -> {};
 
     public KnowledgeSet(String name, GraphFileStore store, Path... files) {
         this.name = name;
@@ -37,14 +38,20 @@ public class KnowledgeSet {
         return files;
     }
 
+    /** Registers a listener fired whenever a file of this set changed (externally or by our own write). */
+    public void setChangeListener(java.util.function.Consumer<Path> listener) {
+        this.changeListener = listener;
+    }
+
     /** Reloads files whose mtime changed and marks the set synced up to now. */
     public void sync() {
         for (var file : files) {
             var loaded = store.load(file);
             if (store.hasChangedSince(file, loaded.mtime())) {
                 loaded = store.reload(file);
+                changeListener.accept(normalize(file));
             }
-            lastSynced.put(file.toAbsolutePath().normalize(), loaded.mtime());
+            lastSynced.put(normalize(file), loaded.mtime());
         }
     }
 
@@ -91,6 +98,7 @@ public class KnowledgeSet {
                 throw new FileConflictException("file changed since last sync: " + file);
             }
             action.accept(store.load(file));
+            changeListener.accept(normalize(file));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {

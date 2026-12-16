@@ -89,4 +89,31 @@ class KnowledgeSetTest {
         thenThrownBy(() -> set.formatFile(file, java.util.List.of()))
                 .isInstanceOf(FileConflictException.class);
     }
+
+    @Test void shouldFireChangeListenerOnExternalChange() throws Exception {
+        var file = writeGraph();
+        var store = new GraphFileStore(dir);
+        var set = new KnowledgeSet("s1", store, file);
+        var fired = new java.util.ArrayList<Path>();
+        set.setChangeListener(fired::add);
+        set.sync();
+        Files.writeString(file, "@prefix ex: <https://ex/> .\nex:s ex:p ex:changed .\n");
+
+        set.sync();
+
+        then(fired).containsExactly(file.toAbsolutePath().normalize());
+    }
+
+    @Test void shouldFireChangeListenerAfterOwnMutation() throws Exception {
+        var file = writeGraph();
+        var store = new GraphFileStore(dir);
+        var set = new KnowledgeSet("s1", store, file);
+        var fired = new java.util.ArrayList<Path>();
+        set.setChangeListener(fired::add);
+        set.sync();
+
+        set.addTriple(file, "ex:s", "ex:q", "ex:u");
+
+        then(fired).containsExactly(file.toAbsolutePath().normalize());
+    }
 }
