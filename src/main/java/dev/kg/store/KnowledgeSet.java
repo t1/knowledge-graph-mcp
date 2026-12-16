@@ -102,6 +102,24 @@ public class KnowledgeSet {
         return file.toAbsolutePath().normalize();
     }
 
+    /** Canonicalizes a file; predicate-objects are ordered: {@code a} first, then {@code predicateOrder}, then alphabetically. */
+    public void formatFile(Path file, List<String> predicateOrder) {
+        withLockedFile(file, loaded -> {
+            loaded.document().format(predicateOrder);
+            store.save(file, loaded);
+            lastSynced.put(normalize(file), store.mtime(file));
+        });
+    }
+
+    /** Appends a comment line at the end of a file. */
+    public void addComment(Path file, String comment) {
+        withLockedFile(file, loaded -> {
+            loaded.document().addComment(comment);
+            store.save(file, loaded);
+            lastSynced.put(normalize(file), store.mtime(file));
+        });
+    }
+
     /** The set's data as a Jena dataset: union of all files in the default graph. */
     public Dataset toDataset() {
         sync();

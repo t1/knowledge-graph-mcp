@@ -28,6 +28,20 @@ public final class Statement implements TurtleItem {
         return raw;
     }
 
+    /** Sorts predicate-objects: {@code a} first, then by given order, then alphabetically. */
+    void sortPredicateObjects(List<String> order) {
+        predicateObjects.sort(java.util.Comparator
+                .comparingInt((PredicateObject po) -> rank(po.predicate().raw(), order))
+                .thenComparing(po -> po.predicate().raw()));
+        rebuildRaw();
+    }
+
+    private static int rank(String predicate, List<String> order) {
+        if (predicate.equals("a")) return -1;
+        var idx = order.indexOf(predicate);
+        return idx >= 0 ? idx : order.size();
+    }
+
     void addPredicateObjectRaw(String predicate, String object) {
         var dot = raw.lastIndexOf('.');
         var body = raw.substring(0, dot).stripTrailing();
@@ -43,6 +57,11 @@ public final class Statement implements TurtleItem {
     void removePredicateObject(String predicate, String object) {
         predicateObjects.removeIf(po -> po.predicate().raw().equals(predicate)
                 && po.objects().size() == 1 && po.objects().getFirst().raw().equals(object));
+        rebuildRaw();
+    }
+
+    /** Rebuilds the raw text canonically: "subject p1 o1 ; p2 o2 , o3 ." */
+    private void rebuildRaw() {
         var sb = new StringBuilder(subject.raw());
         var first = true;
         for (var po : predicateObjects) {

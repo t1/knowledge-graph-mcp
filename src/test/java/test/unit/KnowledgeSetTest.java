@@ -60,4 +60,33 @@ class KnowledgeSetTest {
 
         then(dataset.getDefaultModel().size()).isEqualTo(1);
     }
+
+    @Test void shouldFormatFileWithPredicateOrder() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o ; a ex:Class .
+                """);
+        var store = new GraphFileStore(dir);
+        var set = new KnowledgeSet("s1", store, file);
+        set.sync();
+
+        set.formatFile(file, java.util.List.of());
+
+        then(Files.readString(file)).isEqualTo("""
+                @prefix ex: <https://ex/> .
+                ex:s a ex:Class ; ex:p ex:o .
+                """);
+    }
+
+    @Test void shouldConflictFormatWhenFileChangedExternally() throws Exception {
+        var file = writeGraph();
+        var store = new GraphFileStore(dir);
+        var set = new KnowledgeSet("s1", store, file);
+        set.sync();
+        Files.writeString(file, "@prefix ex: <https://ex/> .\nex:s ex:p ex:changed .\n");
+
+        thenThrownBy(() -> set.formatFile(file, java.util.List.of()))
+                .isInstanceOf(FileConflictException.class);
+    }
 }

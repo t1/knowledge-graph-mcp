@@ -24,6 +24,8 @@ graphs stored as human-editable Turtle files.
 | `sparql` | read-only SPARQL (SELECT/ASK/CONSTRUCT/DESCRIBE), 10s timeout, 1000-row cap; UPDATE rejected |
 | `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
 | `removeTriple` | remove a triple; drops the block if it becomes empty |
+| `formatGraph` | canonicalize a file: sort statement blocks by subject, order predicates (`a` first, then optional `predicateOrder` arg, then alphabetically), normalize whitespace, keep directives and comments |
+| `addComment` | append a `#` comment line at the end of a file |
 
 ## Concurrency & change detection
 

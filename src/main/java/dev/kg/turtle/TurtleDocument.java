@@ -69,6 +69,59 @@ public class TurtleDocument {
         return sb.toString();
     }
 
+    /** Appends a comment line at the end of the file. */
+    public void addComment(String text) {
+        items.add(new Trivia("# " + text + "\n"));
+    }
+
+    public void format() {
+        format(List.of());
+    }
+
+    /**
+     * Canonicalizes the document: directives stay on top in original order, statement
+     * blocks (each with its leading comments) are sorted by subject, predicate-objects
+     * within a statement are ordered ({@code a} first, then {@code predicateOrder},
+     * then alphabetically). Whitespace inside statements is normalized; comments
+     * between blocks are preserved.
+     */
+    public void format(List<String> predicateOrder) {
+        record Block(List<String> comments, Statement statement) {
+        }
+        var header = new ArrayList<TurtleItem>();
+        var blocks = new ArrayList<Block>();
+        var pendingComments = new ArrayList<String>();
+        var seenStatement = false;
+        for (var item : items) {
+            if (item instanceof Statement st) {
+                seenStatement = true;
+                blocks.add(new Block(List.copyOf(pendingComments), st));
+                pendingComments.clear();
+            } else if (item instanceof Trivia(String text)) {
+                if (!seenStatement) {
+                    header.add(item);
+                } else {
+                    // keep only comment lines; blank separator lines are normalized away
+                    for (var line : text.split("\n")) {
+                        if (!line.isBlank()) pendingComments.add(line + "\n");
+                    }
+                }
+            } else {
+                header.add(item);
+            }
+        }
+        blocks.sort(java.util.Comparator.comparing(b -> b.statement().subject().raw()));
+        items.clear();
+        items.addAll(header);
+        for (var block : blocks) {
+            for (var comment : block.comments()) items.add(new Trivia(comment));
+            block.statement().sortPredicateObjects(predicateOrder);
+            items.add(block.statement());
+            items.add(new Trivia("\n"));
+        }
+        for (var comment : pendingComments) items.add(new Trivia(comment));
+    }
+
     /**
      * Adds a triple. If a statement for the subject exists, the predicate-object is
      * merged into its block via {@code ;}; otherwise a new statement block is appended.

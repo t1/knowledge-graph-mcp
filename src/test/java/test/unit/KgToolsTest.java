@@ -104,4 +104,53 @@ class KgToolsTest {
 
         then(result).contains("no such set");
     }
+
+    @Test void shouldFormatGraphViaTool() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:b ex:p ex:o .
+                ex:a ex:q ex:u .
+                """);
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var result = tools.formatGraph(conn, "work", "a.ttl", null);
+
+        then(result).contains("ok");
+        var content = Files.readString(file);
+        then(content).contains("@prefix ex:");
+        then(content.indexOf("ex:a ex:q ex:u")).isLessThan(content.indexOf("ex:b ex:p ex:o"));
+    }
+
+    @Test void shouldFormatGraphWithPredicateOrderViaTool() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o ; a ex:Class ; ex:name "n" .
+                """);
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var result = tools.formatGraph(conn, "work", "a.ttl", List.of("ex:name"));
+
+        then(result).contains("ok");
+        var content = Files.readString(file);
+        then(content.indexOf("a ex:Class")).isLessThan(content.indexOf("ex:name"))
+                .isLessThan(content.indexOf("ex:p ex:o"));
+    }
+
+    @Test void shouldAddCommentViaTool() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.createSet(conn, "work", List.of("a.ttl"));
+
+        var result = tools.addComment(conn, "work", "a.ttl", "a note");
+
+        then(result).contains("ok");
+        then(Files.readString(file)).endsWith("# a note\n");
+    }
 }

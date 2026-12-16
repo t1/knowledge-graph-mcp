@@ -149,4 +149,34 @@ public class KgTools {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
+
+    @Tool(description = "Canonicalize a Turtle file of a set: sort statement blocks and predicate-objects, normalize whitespace, keep comments")
+    public String formatGraph(McpConnection conn,
+                              @ToolArg(description = "set name") String set,
+                              @ToolArg(description = "file in the set") String file,
+                              @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
+        var ks = registry.getSet(conn.id(), set);
+        if (ks.isEmpty()) return "no such set: " + set;
+        try {
+            ks.get().formatFile(store.root().resolve(file), predicateOrder == null ? List.of() : predicateOrder);
+            return "ok";
+        } catch (dev.kg.store.FileConflictException e) {
+            return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
+        }
+    }
+
+    @Tool(description = "Append a comment line at the end of a Turtle file of a set")
+    public String addComment(McpConnection conn,
+                             @ToolArg(description = "set name") String set,
+                             @ToolArg(description = "file in the set") String file,
+                             @ToolArg(description = "comment text (without #)") String comment) {
+        var ks = registry.getSet(conn.id(), set);
+        if (ks.isEmpty()) return "no such set: " + set;
+        try {
+            ks.get().addComment(store.root().resolve(file), comment);
+            return "ok";
+        } catch (dev.kg.store.FileConflictException e) {
+            return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
+        }
+    }
 }
