@@ -142,6 +142,76 @@ public class TurtleDocument {
         items.add(new Trivia("\n"));
     }
 
+    /** True if this document contains the given Jena triple (compared semantically, not by raw text). */
+    public boolean containsJenaStatement(org.apache.jena.rdf.model.Statement target) {
+        for (var st : statements()) {
+            for (var po : st.predicateObjects()) {
+                for (var o : po.objects()) {
+                    if (JenaModels.sameResource(this, st.subject(), target.getSubject())
+                            && JenaModels.samePredicate(this, po.predicate(), target.getPredicate())
+                            && JenaModels.sameNode(this, o, target.getObject())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Adds a Jena triple, merging into the subject's block (matched by resolved IRI)
+     * via {@code ;} if present, otherwise appending a new statement block. Terms are
+     * rendered raw using this document's prefixes where possible.
+     */
+    public void addJenaStatement(org.apache.jena.rdf.model.Statement t) {
+        var predRaw = t.getPredicate().equals(org.apache.jena.vocabulary.RDF.type)
+                ? "a" : JenaModels.toRawIri(this, t.getPredicate().getURI());
+        var objRaw = JenaModels.toRawNode(this, t.getObject());
+        for (var item : items) {
+            if (item instanceof Statement st && JenaModels.sameResource(this, st.subject(), t.getSubject())) {
+                st.addPredicateObjectRaw(predRaw, objRaw);
+                return;
+            }
+        }
+        if (!items.isEmpty() && !(items.getLast() instanceof Trivia)) {
+            items.add(new Trivia("\n"));
+        }
+        var subjRaw = JenaModels.toRawNode(this, t.getSubject());
+        var raw = subjRaw + " " + predRaw + " " + objRaw + " .";
+        items.add(new Statement(new Term(subjRaw),
+                List.of(new PredicateObject(new Term(predRaw), List.of(new Term(objRaw)))), raw));
+        items.add(new Trivia("\n"));
+    }
+
+    /**
+     * Removes a Jena triple, matched semantically (not by raw text). Removes just the
+     * object if the predicate-object has more, drops the predicate-object if it empties,
+     * and removes the whole statement block if it becomes empty.
+     *
+     * @return true if the triple was present
+     */
+    public boolean removeJenaStatement(org.apache.jena.rdf.model.Statement target) {
+        for (var i = 0; i < items.size(); i++) {
+            if (items.get(i) instanceof Statement st
+                    && JenaModels.sameResource(this, st.subject(), target.getSubject())) {
+                for (var po : st.predicateObjects()) {
+                    if (!JenaModels.samePredicate(this, po.predicate(), target.getPredicate())) continue;
+                    for (var o : po.objects()) {
+                        if (JenaModels.sameNode(this, o, target.getObject())) {
+                            st.removeObjectTerm(o);
+                            if (st.isEmpty()) {
+                                items.remove(i);
+                                if (i < items.size() && items.get(i) instanceof Trivia(String text) && text.isBlank()) {
+                                    items.remove(i);
+                                }
+                            }
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * Removes a triple. Removes just the predicate-object if the block has more,
      * otherwise removes the whole statement block.

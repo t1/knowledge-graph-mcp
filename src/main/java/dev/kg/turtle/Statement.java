@@ -60,6 +60,27 @@ public final class Statement implements TurtleItem {
         rebuildRaw();
     }
 
+    /** Removes a single object term from whichever predicate-object holds it; drops the po if it empties. */
+    void removeObjectTerm(Term object) {
+        for (var i = 0; i < predicateObjects.size(); i++) {
+            var po = predicateObjects.get(i);
+            if (po.objects().contains(object)) {
+                var remaining = po.objects().stream().filter(o -> !o.equals(object)).toList();
+                if (remaining.isEmpty()) {
+                    predicateObjects.remove(i);
+                } else {
+                    predicateObjects.set(i, new PredicateObject(po.predicate(), remaining));
+                }
+                rebuildRaw();
+                return;
+            }
+        }
+    }
+
+    boolean isEmpty() {
+        return predicateObjects.isEmpty();
+    }
+
     /** Rebuilds the raw text canonically: "subject p1 o1 ; p2 o2 , o3 ." */
     private void rebuildRaw() {
         var sb = new StringBuilder(subject.raw());

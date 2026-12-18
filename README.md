@@ -25,7 +25,7 @@ graphs stored as human-editable Turtle files.
 | `createFile` | create a new empty Turtle file in the data root and load it |
 | `removeFile` | delete a file from disk (writes a `<file>.deleted` tombstone) and unload it |
 | `readFile` | read a raw Turtle file (comments/formatting visible) |
-| `sparql` | read-only SPARQL (SELECT/ASK/CONSTRUCT/DESCRIBE), 10s timeout, 1000-row cap; UPDATE rejected |
+| `sparql` | SPARQL query or UPDATE against a dataset, 10s timeout, 1000-row cap; UPDATEs preserve comments/formatting via the tree mutations |
 | `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
 | `removeTriple` | remove a triple; drops the block if it becomes empty |
 | `formatGraph` | canonicalize a file: sort statement blocks by subject, order predicates (`a` first, then optional `predicateOrder` arg, then alphabetically), normalize whitespace, keep directives and comments |

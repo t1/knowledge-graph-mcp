@@ -162,15 +162,22 @@ public class KgTools {
     private static final long QUERY_TIMEOUT_MS = 10_000;
     private static final int RESULT_CAP = 1_000;
 
-    @Tool(description = "Run a read-only SPARQL query (SELECT/ASK/CONSTRUCT/DESCRIBE) against a dataset")
+    @Tool(description = "Run a SPARQL query or UPDATE against a dataset. SELECT/ASK/CONSTRUCT/DESCRIBE are read-only; UPDATEs are replayed through the formatting-preserving tree mutations (removals from the file holding the triple, additions to the file holding the subject, else the first file)")
     public String sparql(McpConnection conn,
                          @ToolArg(description = "dataset name") String dataset,
-                         @ToolArg(description = "SPARQL query") String query) {
+                         @ToolArg(description = "SPARQL query or update") String query) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
             UpdateFactory.create(query);
-            return "read-only: UPDATE queries are not allowed";
+            try {
+                var outcome = ks.get().applyUpdate(query);
+                return "ok: +" + outcome.added() + " / -" + outcome.removed() + " triples";
+            } catch (dev.kg.store.FileConflictException e) {
+                return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
+            } catch (Exception e) {
+                return "update error: " + e.getMessage();
+            }
         } catch (org.apache.jena.query.QueryParseException notAnUpdate) {
             // not an update — proceed as a read-only query
         }

@@ -68,6 +68,66 @@ class JenaModels {
         return sb.toString();
     }
 
+    /** Renders an IRI back to raw Turtle, compressing with a prefix the document declares. */
+    static String toRawIri(TurtleDocument doc, String iri) {
+        for (var d : doc.directives()) {
+            if (iri.startsWith(d.iri())) {
+                return d.prefix() + ":" + iri.substring(d.iri().length());
+            }
+        }
+        return "<" + iri + ">";
+    }
+
+    /** Renders a Jena node as raw Turtle source valid in this document. */
+    static String toRawNode(TurtleDocument doc, RDFNode node) {
+        if (node.isLiteral()) return "\"" + escape(node.asLiteral().getLexicalForm()) + "\"";
+        if (node.isURIResource()) return toRawIri(doc, node.asResource().getURI());
+        return "_:" + node.asResource().getId().getLabelString();
+    }
+
+    private static String escape(String s) {
+        var sb = new StringBuilder();
+        for (var i = 0; i < s.length(); i++) {
+            var c = s.charAt(i);
+            sb.append(switch (c) {
+                case '\\' -> "\\\\";
+                case '"' -> "\\\"";
+                case '\n' -> "\\n";
+                case '\t' -> "\\t";
+                case '\r' -> "\\r";
+                default -> String.valueOf(c);
+            });
+        }
+        return sb.toString();
+    }
+
+    /** True if a parsed subject term resolves to the same resource as the Jena node. */
+    static boolean sameResource(TurtleDocument doc, Term term, RDFNode node) {
+        if (!node.isResource()) return false;
+        var res = node.asResource();
+        if (res.isAnon()) return term.raw().equals(toRawNode(doc, res));
+        var raw = term.raw();
+        if (raw.startsWith("<") && raw.endsWith(">")) return raw.substring(1, raw.length() - 1).equals(res.getURI());
+        var colon = raw.indexOf(':');
+        if (colon > 0) {
+            var prefix = doc.prefixOf(raw.substring(0, colon));
+            return prefix != null && (prefix + raw.substring(colon + 1)).equals(res.getURI());
+        }
+        return false;
+    }
+
+    /** True if a parsed predicate term is the same property as the Jena predicate. */
+    static boolean samePredicate(TurtleDocument doc, Term term, Property property) {
+        if (term.raw().equals("a")) return property.equals(RDF.type);
+        return sameResource(doc, term, property);
+    }
+
+    /** True if a parsed object term resolves to the same Jena node. */
+    static boolean sameNode(TurtleDocument doc, Term term, RDFNode node) {
+        if (node.isLiteral()) return term.raw().startsWith("\"") && toNode(doc, term).equals(node);
+        return sameResource(doc, term, node);
+    }
+
     private static String toIri(TurtleDocument doc, Term term) {
         var raw = term.raw();
         if (raw.startsWith("<") && raw.endsWith(">")) {

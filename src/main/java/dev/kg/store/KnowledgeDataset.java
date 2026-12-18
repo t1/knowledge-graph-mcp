@@ -2,6 +2,11 @@ package dev.kg.store;
 
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.DatasetFactory;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Property;
+import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.update.UpdateExecutionFactory;
+import org.apache.jena.update.UpdateFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -159,6 +164,80 @@ public class KnowledgeDataset {
             store.save(file, loaded);
             lastSynced.put(normalize(file), store.state(file));
         });
+    }
+
+    /** Result of applying a SPARQL UPDATE: how many triples were added and removed. */
+    public record UpdateOutcome(int added, int removed) {
+    }
+
+    /**
+     * Applies a SPARQL UPDATE to the dataset. The update runs against the union Jena
+     * model; the before/after diff is then replayed through the trivia-preserving tree
+     * mutations, so comments, whitespace and ordering survive. Removals are applied to
+     * the file that contains the triple; additions go to the file that already holds the
+     * subject, or to the first file of the set. Conflict-aborts (before changing
+     * anything) if any file changed on disk since this set last synced it.
+     */
+    public UpdateOutcome applyUpdate(String updateQuery) {
+        // conflict-abort up front if any file changed since last sync (do NOT sync first —
+        // syncing would silently absorb the external change and defeat the conflict check)
+        for (var file : files) {
+            var synced = lastSynced.get(normalize(file));
+            if (synced == null || !java.nio.file.Files.exists(normalize(file))
+                    || store.hasChangedSince(file, synced)) {
+                throw new FileConflictException("file changed since last sync: " + file);
+            }
+        }
+        var dataset = DatasetFactory.create();
+        var model = dataset.getDefaultModel();
+        for (var file : files) {
+            model.add(store.load(file).document().toJenaModel());
+        }
+        var before = ModelFactory.createDefaultModel().add(model);
+        UpdateExecutionFactory.create(UpdateFactory.create(updateQuery), dataset).execute();
+        var added = model.difference(before).listStatements().toList();
+        var removed = before.difference(model).listStatements().toList();
+
+        if (!added.isEmpty() && files.isEmpty()) {
+            throw new IllegalStateException("cannot add triples: dataset has no files");
+        }
+
+        var removedCount = 0;
+        for (var st : removed) {
+            for (var file : files) {
+                if (store.load(file).document().containsJenaStatement(st)) {
+                    withLockedFile(file, loaded -> {
+                        if (loaded.document().removeJenaStatement(st)) {
+                            store.save(file, loaded);
+                            lastSynced.put(normalize(file), store.state(file));
+                        }
+                    });
+                    removedCount++;
+                    break;
+                }
+            }
+        }
+
+        var addedCount = 0;
+        for (var st : added) {
+            Path target = null;
+            for (var file : files) {
+                var fileModel = store.load(file).document().toJenaModel();
+                if (fileModel.contains(st.getSubject(), (Property) null, (RDFNode) null)) {
+                    target = file;
+                    break;
+                }
+            }
+            if (target == null) target = files.getFirst();
+            var file = target;
+            withLockedFile(file, loaded -> {
+                loaded.document().addJenaStatement(st);
+                store.save(file, loaded);
+                lastSynced.put(normalize(file), store.state(file));
+            });
+            addedCount++;
+        }
+        return new UpdateOutcome(addedCount, removedCount);
     }
 
     /** The set's data as a Jena dataset: union of all files in the default graph. */

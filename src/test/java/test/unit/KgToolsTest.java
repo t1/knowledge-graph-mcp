@@ -72,10 +72,77 @@ class KgToolsTest {
         tools.loadDataset(conn, "work", List.of("a.ttl"));
 
         var select = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> SELECT ?o WHERE { ex:s ex:p ?o }");
-        var update = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> DELETE WHERE { ex:s ex:p ?o }");
 
         then(select).contains("https://ex/o");
-        then(update).contains("read-only");
+    }
+
+    @Test void shouldApplyInsertUpdatePreservingComments() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                # a comment about s
+                ex:s ex:p ex:o .
+                """);
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        var result = tools.sparql(conn, "work",
+                "PREFIX ex: <https://ex/> INSERT DATA { ex:s ex:q ex:u }");
+
+        then(result).contains("+1 / -0");
+        var content = Files.readString(file);
+        then(content).contains("# a comment about s");
+        then(content).contains("ex:q ex:u");
+    }
+
+    @Test void shouldApplyDeleteUpdate() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        var result = tools.sparql(conn, "work",
+                "PREFIX ex: <https://ex/> DELETE WHERE { ex:s ex:p ?o }");
+
+        then(result).contains("+0 / -1");
+        then(Files.readString(file)).doesNotContain("ex:p ex:o");
+    }
+
+    @Test void shouldApplyUpdateWithLiteralAndPrefixCompression() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o .
+                """);
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        var result = tools.sparql(conn, "work",
+                "PREFIX ex: <https://ex/> INSERT DATA { ex:s ex:name \"hello world\" }");
+
+        then(result).contains("+1 / -0");
+        var content = Files.readString(file);
+        then(content).contains("ex:name \"hello world\"");
+        then(content).contains("@prefix ex:"); // prefix reused, not <https://ex/...>
+    }
+
+    @Test void shouldReturnConflictOnUpdateAfterExternalChange() throws Exception {
+        var file = writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+        tools.readFile(conn, "work", "a.ttl"); // sync
+        Files.writeString(file, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:other .
+                """);
+
+        var result = tools.sparql(conn, "work",
+                "PREFIX ex: <https://ex/> INSERT DATA { ex:s ex:q ex:u }");
+
+        then(result).contains("CONFLICT");
     }
 
     @Test void shouldReturnConflictOnExternalChange() throws Exception {
