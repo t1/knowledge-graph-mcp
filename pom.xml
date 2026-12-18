@@ -40,6 +40,11 @@
       <artifactId>quarkus-mcp-server-stdio</artifactId>
       <version>3.0.0.Beta1</version>
     </dependency>
+    <dependency>
+      <groupId>io.quarkiverse.mcp</groupId>
+      <artifactId>quarkus-mcp-server-skills</artifactId>
+      <version>3.0.0.Beta1</version>
+    </dependency>
     <!-- required by the MCP server extension -->
     <dependency>
       <groupId>io.quarkus</groupId>

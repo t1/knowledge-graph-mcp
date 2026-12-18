@@ -179,7 +179,6 @@ public class KgTools {
                 return "update error: " + e.getMessage();
             }
         } catch (org.apache.jena.query.QueryParseException notAnUpdate) {
-            // not an update — proceed as a read-only query
         }
         var q = QueryFactory.create(query);
         try (QueryExecution qe = org.apache.jena.query.QueryExecutionFactory.create(q, ks.get().toDataset())) {

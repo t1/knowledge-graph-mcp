@@ -53,6 +53,13 @@ clears the tombstone.
   URI and receive `notifications/resources/updated` when the file changes.
 - `notifications/resources/list_changed` is sent to a session when its sets gain files.
 
+## Skill
+
+The server serves an Agent Skill describing how to use it, via the
+`io.modelcontextprotocol/skills` extension (`quarkus-mcp-server-skills`):
+clients discover it with `skills/list` / `skills/get` and read it as a resource at
+`skill://knowledge-graph/SKILL.md`.
+
 ## Build & run
 
 ```bash
