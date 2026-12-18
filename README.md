@@ -65,6 +65,8 @@ clients discover it with `skills/list` / `skills/get` and read it as a resource 
 ```bash
 /maven test        # unit tests (test.unit package)
 /maven package     # builds target/quarkus-app/quarkus-run.jar
+# E2E tests (test.e2e, failsafe) spawn the packaged server over stdio and exercise
+# the MCP protocol incl. the skills extension: mvn verify
 java -jar target/quarkus-app/quarkus-run.jar   # stdio MCP server
 ```
 

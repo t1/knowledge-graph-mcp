@@ -19,6 +19,7 @@
     <quarkus.platform.version>4.0.2</quarkus.platform.version>
     <!-- keep dev/start output clean for tooling and LLMs -->
     <quarkus.analytics.disabled>true</quarkus.analytics.disabled>
+    <skip.surefire.tests>false</skip.surefire.tests>
   </properties>
 
   <dependencyManagement>
@@ -67,6 +68,13 @@
       <version>3.27.7</version>
       <scope>test</scope>
     </dependency>
+    <!-- E2E tests spawn the packaged server over stdio (SkillE2EIT) -->
+    <dependency>
+      <groupId>io.quarkiverse.mcp</groupId>
+      <artifactId>quarkus-mcp-server-test</artifactId>
+      <version>3.0.0.Beta1</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -93,6 +101,21 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.7.0</version>
+        <configuration>
+          <skip>${skip.surefire.tests}</skip>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.7.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

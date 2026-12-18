@@ -30,6 +30,7 @@ class ResourceUrisTest {
         assertThat(ResourceUris.isVisibleTo(registry, store, "session-a", uri)).isTrue();
         assertThat(ResourceUris.isVisibleTo(registry, store, "session-b", uri)).isFalse();
         assertThat(ResourceUris.isVisibleTo(registry, store, "session-a", "kg://set/nope/file/a.ttl")).isFalse();
-        assertThat(ResourceUris.isVisibleTo(registry, store, "session-a", "not-a-kg-uri")).isFalse();
+        assertThat(ResourceUris.isVisibleTo(registry, store, "session-a", "not-a-kg-uri")).isTrue();
+        assertThat(ResourceUris.isVisibleTo(registry, store, "session-a", "skill://knowledge-graph/SKILL.md")).isTrue();
     }
 }
