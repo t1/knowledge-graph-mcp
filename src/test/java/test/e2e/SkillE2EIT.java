@@ -87,7 +87,7 @@ class SkillE2EIT {
     void skillWorkflowAddsValueOverMcp(@TempDir Path workDir) throws Exception {
         var data = createDirectories(workDir.resolve("data"));
         writeString(data.resolve("people.ttl"), """
-                @prefix p: <https://example.org/people> .
+                @prefix p: <https://example.org/people/> .
                 p:alice a p:Person .
                 """);
 
@@ -104,7 +104,7 @@ class SkillE2EIT {
 
             client.when()
                     .toolsCall("sparql",
-                            Map.of("dataset", "ds", "query", "SELECT ?s WHERE { ?s a <https://example.org/Person> }"),
+                            Map.of("dataset", "ds", "query", "SELECT ?s WHERE { ?s a <https://example.org/people/Person> }"),
                             r -> then(r.firstContent().toString()).contains("alice"))
                     .thenAssertResults();
 

@@ -64,11 +64,18 @@ clients discover it with `skills/list` / `skills/get` and read it as a resource 
 
 ```bash
 /maven test        # unit tests (test.unit package)
-/maven package     # builds target/quarkus-app/quarkus-run.jar
-# E2E tests (test.e2e, failsafe) spawn the packaged server over stdio and exercise
+/maven package     # builds BOTH jars side-by-side (see below)
+# E2E tests (test.e2e, failsafe) spawn the packaged fast-jar over stdio and exercise
 # the MCP protocol incl. the skills extension: mvn verify
-java -jar target/quarkus-app/quarkus-run.jar   # stdio MCP server
+java -jar target/quarkus-app/quarkus-run.jar                    # stdio MCP server (fast-jar)
+java -jar target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar  # same, as one self-contained fat jar
 ```
+
+A single `mvn package` produces two runnable artifacts side-by-side (the Quarkus plugin
+runs a second `build` pass with `quarkus.package.jar.type=uber-jar`):
+
+- `target/quarkus-app/quarkus-run.jar` — fast-jar (default); small launcher + `lib/`
+- `target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar` — uber-jar (~33 MB fat jar, all-in-one)
 
 Dev mode: `quarkus_start` (the server speaks MCP on stdio, so there is no HTTP port).
 
