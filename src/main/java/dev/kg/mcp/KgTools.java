@@ -1,6 +1,7 @@
 package dev.kg.mcp;
 
 import dev.kg.store.GraphFileStore;
+import dev.kg.store.RemoteFile;
 import io.quarkiverse.mcp.server.McpConnection;
 import io.quarkiverse.mcp.server.Tool;
 import io.quarkiverse.mcp.server.ToolArg;
@@ -51,12 +52,30 @@ public class KgTools {
         return String.join("\n", registry.listDatasets(conn.id()));
     }
 
-    @Tool(description = "Create (load) a new dataset from graph files (paths relative to the data root)")
+    static boolean isUrl(String file) {
+        return file.startsWith("http://") || file.startsWith("https://");
+    }
+
+    /** Remote files are read-only; returns the rejection message for a URL, null otherwise. */
+    private static String readOnlyIfUrl(String file) {
+        return isUrl(file) ? "read-only: cannot modify remote file " + file : null;
+    }
+
+    @Tool(description = "Create (load) a new dataset from graph files (paths relative to the data root, or http(s) URLs for read-only remote files)")
     public String loadDataset(McpConnection conn,
                             @ToolArg(description = "name of the dataset") String name,
-                            @ToolArg(description = "graph files in the dataset") List<String> files) {
-        var paths = files.stream().map(f -> store.root().resolve(f)).toList();
+                            @ToolArg(description = "graph files in the dataset: paths relative to the data root or http(s) URLs") List<String> files) {
+        var paths = files.stream().filter(f -> !isUrl(f)).map(f -> store.root().resolve(f)).toList();
         var dataset = registry.createDataset(conn.id(), name, store, paths);
+        for (var file : files) {
+            if (!isUrl(file)) continue;
+            try {
+                dataset.addRemote(file);
+            } catch (dev.kg.store.RemoteFetchException e) {
+                registry.unloadDataset(conn.id(), name);
+                return "error: " + e.getMessage();
+            }
+        }
         dataset.setChangeListener(changeSink::fileChanged);
         resourceRegistrar.register(conn, dataset);
         dataset.sync();
@@ -74,12 +93,21 @@ public class KgTools {
         return "unloaded dataset '" + dataset + "'";
     }
 
-    @Tool(description = "Load an existing data-root file into a dataset")
+    @Tool(description = "Load an existing data-root file or a remote http(s) URL (read-only) into a dataset")
     public String loadFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
-                           @ToolArg(description = "file path relative to the data root") String file) {
+                           @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file) {
         var ds = registry.getDataset(conn.id(), dataset);
         if (ds.isEmpty()) return "no such dataset: " + dataset;
+        if (isUrl(file)) {
+            try {
+                ds.get().addRemote(file);
+            } catch (dev.kg.store.RemoteFetchException e) {
+                return "error: " + e.getMessage();
+            }
+            resourceRegistrar.notifyListChanged(conn);
+            return "ok";
+        }
         var path = store.root().resolve(file).toAbsolutePath().normalize();
         if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
         ds.get().loadFile(path);
@@ -88,12 +116,18 @@ public class KgTools {
         return "ok";
     }
 
-    @Tool(description = "Unload a file from a dataset (the file stays on disk)")
+    @Tool(description = "Unload a file from a dataset (the file stays on disk; a remote URL is simply forgotten)")
     public String unloadFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
-                             @ToolArg(description = "file path relative to the data root") String file) {
+                             @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote file") String file) {
         var ds = registry.getDataset(conn.id(), dataset);
         if (ds.isEmpty()) return "no such dataset: " + dataset;
+        if (isUrl(file)) {
+            if (ds.get().remote(file).isEmpty()) return "no such file: " + file;
+            ds.get().unloadRemote(file);
+            resourceRegistrar.notifyListChanged(conn);
+            return "ok";
+        }
         var path = store.root().resolve(file).toAbsolutePath().normalize();
         ds.get().unloadFile(path);
         resourceRegistrar.unregisterFile(ds.get(), path);
@@ -127,6 +161,8 @@ public class KgTools {
                              @ToolArg(description = "file path relative to the data root") String file) {
         var ds = registry.getDataset(conn.id(), dataset);
         if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var ro = readOnlyIfUrl(file);
+        if (ro != null) return ro;
         var path = store.root().resolve(file).toAbsolutePath().normalize();
         try {
             ds.get().removeFile(path, conn.id());
@@ -141,20 +177,30 @@ public class KgTools {
     @Tool(description = "List the files of a dataset")
     public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
         return registry.getDataset(conn.id(), dataset)
-                .map(ks -> ks.files().stream()
-                        .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
-                        .sorted()
-                        .reduce((a, b) -> a + "\n" + b)
-                        .orElse("(empty)"))
+                .map(ks -> {
+                    var names = new java.util.ArrayList<String>();
+                    ks.files().stream()
+                            .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
+                            .forEach(names::add);
+                    ks.remotes().stream().map(r -> r.uri().toString()).forEach(names::add);
+                    return names.stream().sorted()
+                            .reduce((a, b) -> a + "\n" + b)
+                            .orElse("(empty)");
+                })
                 .orElse("no such dataset: " + dataset);
     }
 
-    @Tool(description = "Read a raw Turtle file of a dataset")
+    @Tool(description = "Read a raw Turtle file of a dataset (local path relative to the data root, or http(s) URL of a remote file)")
     public String readFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
-                           @ToolArg(description = "file in the dataset") String file) {
+                           @ToolArg(description = "file in the dataset: relative path or http(s) URL") String file) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
+        if (isUrl(file)) {
+            return ks.get().remote(file)
+                    .map(r -> r.document().render())
+                    .orElse("no such file: " + file);
+        }
         ks.get().sync();
         return store.load(store.root().resolve(file)).document().render();
     }
@@ -219,6 +265,8 @@ public class KgTools {
                             @ToolArg(description = "object term") String object) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var ro = readOnlyIfUrl(file);
+        if (ro != null) return ro;
         try {
             ks.get().addTriple(store.root().resolve(file), subject, predicate, object);
             return "ok";
@@ -236,6 +284,8 @@ public class KgTools {
                                @ToolArg(description = "object term") String object) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var ro = readOnlyIfUrl(file);
+        if (ro != null) return ro;
         try {
             var removed = ks.get().removeTriple(store.root().resolve(file), subject, predicate, object);
             return removed ? "ok" : "not found";
@@ -251,6 +301,8 @@ public class KgTools {
                               @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var ro = readOnlyIfUrl(file);
+        if (ro != null) return ro;
         try {
             ks.get().formatFile(store.root().resolve(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
@@ -266,6 +318,8 @@ public class KgTools {
                              @ToolArg(description = "comment text (without #)") String comment) {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var ro = readOnlyIfUrl(file);
+        if (ro != null) return ro;
         try {
             ks.get().addComment(store.root().resolve(file), comment);
             return "ok";
@@ -281,6 +335,12 @@ public class KgTools {
         var ks = registry.getDataset(conn.id(), dataset);
         if (ks.isEmpty()) return "no such dataset: " + dataset;
         try {
+            if (isUrl(file)) {
+                var doc = ks.get().remote(file)
+                        .map(RemoteFile::document)
+                        .orElseThrow(() -> new dev.kg.turtle.TurtleParseException("no such file: " + file));
+                return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
+            }
             ks.get().sync();
             var doc = store.load(store.root().resolve(file)).document();
             return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";

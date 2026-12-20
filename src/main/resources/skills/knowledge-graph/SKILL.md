@@ -15,13 +15,16 @@ semantic model.
   Other sessions cannot see or access your datasets.
 - **Graph file** — a Turtle file; exposed as an MCP resource `kg://set/<dataset>/<file>`
   (subscribe for change notifications).
+- **Remote file** — a Turtle file loaded from an `http(s)://` URL (e.g.
+  <https://w3id.org/ddd-knowledge-graph/>). Read-only: it can be listed, read, validated
+  and queried, but never modified.
 
 ## Tools
 
 | Tool | Use it for |
 |---|---|
 | `listDatasets` / `loadDataset` / `unloadDataset` | manage this session's datasets |
-| `listFiles` / `loadFile` / `unloadFile` | add or remove files of a dataset (disk untouched) |
+| `listFiles` / `loadFile` / `unloadFile` | add or remove files of a dataset — local paths or http(s) URLs (disk/remote untouched) |
 | `createFile` / `removeFile` | create a new Turtle file / delete one from disk |
 | `readFile` | read raw Turtle (comments and formatting visible) |
 | `sparql` | query or update a dataset |

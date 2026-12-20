@@ -79,8 +79,12 @@ then edit the file directly to customize it for the project.
 - ResourceFilter implementations must pass through URIs outside the app's own scheme
   (e.g. `skill://` from quarkus-mcp-server-skills), or extension resources become
   unreadable (verified by test.e2e.SkillE2EIT).
-- The stdio transport writes JSON with the platform charset: when spawning the
-  server in tests, set LANG/LC_ALL=C.UTF-8 or multi-byte chars get mangled and
-  skill manifest digests mismatch.
+- The stdio transport captures System.out at runtime init and encodes JSON-RPC with
+  that stream's charset — ASCII under a POSIX/C locale — so multi-byte chars get
+  mangled and skill manifest digests mismatch. No app-code hook runs before the
+  recorder captures the stream (a custom QuarkusApplication main is never invoked;
+  GeneratedMain boots first), so launches need a UTF-8 locale: the sandbox image
+  sets LANG/LC_ALL=C.UTF-8, which fixed it image-wide; on a C-locale machine add
+  -Dstdout.encoding=UTF-8 or LANG=C.UTF-8 when spawning the server.
 - E2E tests that spawn the packaged server (McpAssured.newStdioClient) must run
   as failsafe ITs after `mvn package` — the runner jar only exists then.

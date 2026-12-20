@@ -144,6 +144,22 @@ class KnowledgeDatasetTest {
         then(ds.files()).containsExactly(file.toAbsolutePath().normalize());
     }
 
+    @Test void shouldIncludeRemoteSourceInDatasetModel() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:o .
+                """)) {
+            var store = new GraphFileStore(dir);
+            var set = new KnowledgeDataset("s1", store, file);
+            set.addRemote(server.url("/remote.ttl"));
+
+            var dataset = set.toDataset();
+
+            then(dataset.getDefaultModel().size()).isEqualTo(2);
+        }
+    }
+
     @Test void shouldRemoveFileWithConflictCheck() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);

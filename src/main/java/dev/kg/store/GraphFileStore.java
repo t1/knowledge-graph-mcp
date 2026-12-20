@@ -22,11 +22,17 @@ import java.util.concurrent.locks.ReentrantLock;
 public class GraphFileStore {
 
     private final Path root;
+    private final UrlGraphLoader urlLoader = new UrlGraphLoader();
     private final Map<Path, ReentrantLock> locks = new ConcurrentHashMap<>();
     private final Map<Path, LoadedFile> loaded = new ConcurrentHashMap<>();
 
     public GraphFileStore(Path root) {
         this.root = root;
+    }
+
+    /** Fetches and parses a remote Turtle file (read-only, not backed by a local file). */
+    public RemoteFile loadUrl(String url) {
+        return urlLoader.fetch(url);
     }
 
     public Path root() {

@@ -25,6 +25,7 @@ public class KnowledgeDataset {
     private final String name;
     private final GraphFileStore store;
     private final List<Path> files;
+    private final List<RemoteFile> remotes = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Map<Path, FileState> lastSynced = new HashMap<>();
     private java.util.function.Consumer<Path> changeListener = _ -> {};
 
@@ -41,6 +42,26 @@ public class KnowledgeDataset {
 
     public List<Path> files() {
         return files;
+    }
+
+    /** Remote (URL) files of this set. Read-only snapshots fetched at load time. */
+    public List<RemoteFile> remotes() {
+        return remotes;
+    }
+
+    /** Fetches a remote Turtle file from a URL and adds it to this set (read-only). */
+    public void addRemote(String url) {
+        remotes.add(store.loadUrl(url));
+    }
+
+    /** Finds a remote file of this set by its URL. */
+    public java.util.Optional<RemoteFile> remote(String url) {
+        return remotes.stream().filter(r -> r.uri().toString().equals(url)).findFirst();
+    }
+
+    /** Removes a remote file from this set (the remote resource is untouched). */
+    public void unloadRemote(String url) {
+        remotes.removeIf(r -> r.uri().toString().equals(url));
     }
 
     /** Registers a listener fired whenever a file of this set changed (externally or by our own write). */
@@ -247,6 +268,9 @@ public class KnowledgeDataset {
         var model = dataset.getDefaultModel();
         for (var file : files) {
             model.add(store.load(file).document().toJenaModel());
+        }
+        for (var remote : remotes) {
+            model.add(remote.document().toJenaModel());
         }
         return dataset;
     }

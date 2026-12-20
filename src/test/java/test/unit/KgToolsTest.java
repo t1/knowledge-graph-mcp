@@ -40,6 +40,129 @@ class KgToolsTest {
         return file;
     }
 
+    @Test void shouldLoadDatasetIncludingUrl() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:o .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+
+            var created = tools.loadDataset(new FakeConnection("s1"), "work", List.of("a.ttl", url));
+
+            then(created).contains("work").contains("2 file(s)");
+        }
+    }
+
+    @Test void shouldLoadUrlIntoExistingDatasetViaLoadFile() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:o .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+            var result = tools.loadFile(conn, "work", url);
+
+            then(result).isEqualTo("ok");
+            then(tools.listFiles(conn, "work")).contains(url);
+        }
+    }
+
+    @Test void shouldReadUrlContentViaReadFile() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                # remote comment
+                ex:r ex:p ex:o .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl", url));
+
+            var content = tools.readFile(conn, "work", url);
+
+            then(content).contains("# remote comment").contains("ex:r ex:p ex:o");
+        }
+    }
+
+    @Test void shouldRunSparqlOverUrlContent() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:remote .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl", url));
+
+            var select = tools.sparql(conn, "work", "PREFIX ex: <https://ex/> SELECT ?o WHERE { ex:r ex:p ?o }");
+
+            then(select).contains("https://ex/remote");
+        }
+    }
+
+    @Test void shouldRejectMutationsOnUrlFile() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:o .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl", url));
+
+            then(tools.addTriple(conn, "work", url, "ex:r", "ex:q", "ex:u")).contains("read-only");
+            then(tools.removeTriple(conn, "work", url, "ex:r", "ex:p", "ex:o")).contains("read-only");
+            then(tools.formatGraph(conn, "work", url, null)).contains("read-only");
+            then(tools.addComment(conn, "work", url, "note")).contains("read-only");
+            then(tools.removeFile(conn, "work", url)).contains("read-only");
+            then(tools.readFile(conn, "work", url)).contains("ex:r ex:p ex:o"); // unchanged
+        }
+    }
+
+    @Test void shouldReportErrorWhenUrlIsNotFetchable() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.notFound("/missing.ttl")) {
+            var url = server.url("/missing.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+            var viaLoadFile = tools.loadFile(conn, "work", url);
+            var viaLoadDataset = tools.loadDataset(conn, "broken", List.of(url));
+
+            then(viaLoadFile).startsWith("error:").contains("404");
+            then(viaLoadDataset).startsWith("error:").contains("404");
+            then(tools.listDatasets(conn)).contains("work").doesNotContain("broken");
+        }
+    }
+
+    @Test void shouldUnloadAndValidateUrlFile() throws Exception {
+        writeGraph();
+        try (var server = FakeTtlServer.serving("/remote.ttl", """
+                @prefix ex: <https://ex/> .
+                ex:r ex:p ex:o .
+                """)) {
+            var url = server.url("/remote.ttl");
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+            tools.loadDataset(conn, "work", List.of("a.ttl", url));
+
+            then(tools.validateGraph(conn, "work", url)).contains("valid: 1 statement(s)");
+            then(tools.unloadFile(conn, "work", url)).isEqualTo("ok");
+            then(tools.listFiles(conn, "work")).doesNotContain(url).contains("a.ttl");
+            then(tools.readFile(conn, "work", url)).contains("no such file");
+        }
+    }
+
     @Test void shouldCreateSetAndListFiles() throws Exception {
         writeGraph();
         var tools = tools();

@@ -46,9 +46,6 @@ class SkillE2EIT {
     void skillIsListedAndDigestVerified() {
         try (var client = McpAssured.newStdioClient()
                 .setClientCapabilities(SKILLS_CAP)
-                // the stdio transport writes JSON with the platform charset; force UTF-8
-                // so multibyte characters survive and the manifest digest matches
-                .setEnvironment(Map.of("LANG", "C.UTF-8", "LC_ALL", "C.UTF-8"))
                 .build().connect()) {
             // skills/list advertises the skill with frontmatter and a sha256 manifest
             var digest = new String[1];

@@ -13,6 +13,11 @@ graphs stored as human-editable Turtle files.
   collections (`( ... )`).
 - **Set** — a named working collection of graph files, owned by one MCP session.
   Sessions cannot see or access each other's sets.
+- **Remote file** — a graph loaded from an `http(s)://` URL (e.g. the TTL files at
+  <https://w3id.org/ddd-knowledge-graph/>). Fetched once at load time via `HttpClient`
+  and kept as a read-only snapshot: it participates in `readFile`/`listFiles`/`sparql`/
+  `validateGraph`, but all mutating tools (`addTriple`, `removeTriple`, `formatGraph`,
+  `addComment`, `removeFile`) reject it with a `read-only` message.
 - Jena is used only as a read-only SPARQL engine over a model built *from* our parsed
   trees — it never parses file text itself.
 
@@ -21,13 +26,13 @@ graphs stored as human-editable Turtle files.
 | Tool | Description |
 |---|---|
 | `listDatasets` | list this session's datasets |
-| `loadDataset` | load a dataset from existing files (paths relative to the data root) |
+| `loadDataset` | load a dataset from existing files (paths relative to the data root, or http(s) URLs for read-only remote files) |
 | `unloadDataset` | unload a dataset from this session (files on disk untouched) |
-| `listFiles` | list files of a dataset |
-| `loadFile` / `unloadFile` | add an existing file to / remove a file from a dataset (disk untouched) |
+| `listFiles` | list files of a dataset (local paths and remote URLs) |
+| `loadFile` / `unloadFile` | add an existing file or remote URL to / remove it from a dataset (disk/remote untouched) |
 | `createFile` | create a new empty Turtle file in the data root and load it |
 | `removeFile` | delete a file from disk (writes a `<file>.deleted` tombstone) and unload it |
-| `readFile` | read a raw Turtle file (comments/formatting visible) |
+| `readFile` | read a raw Turtle file by relative path or remote URL (comments/formatting visible) |
 | `sparql` | SPARQL query or UPDATE against a dataset, 10s timeout, 1000-row cap; UPDATEs preserve comments/formatting via the tree mutations |
 | `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
 | `removeTriple` | remove a triple; drops the block if it becomes empty |
@@ -72,6 +77,11 @@ clients discover it with `skills/list` / `skills/get` and read it as a resource 
 # the MCP protocol incl. the skills extension: mvn verify
 java -jar target/quarkus-app/quarkus-run.jar                    # stdio MCP server (fast-jar)
 java -jar target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar  # same, as one self-contained fat jar
+
+Note: the stdio transport writes JSON through `System.out`, whose charset follows the
+platform locale, so run in a UTF-8 locale (the sandbox image sets `LANG`/`LC_ALL=C.UTF-8`);
+under `LANG=C` multibyte characters (e.g. em-dashes in SKILL.md) would be mangled and
+skill manifest digests would not match.
 ```
 
 A single `mvn package` produces two runnable artifacts side-by-side (the Quarkus plugin
