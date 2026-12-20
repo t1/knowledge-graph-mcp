@@ -7,14 +7,17 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static io.quarkiverse.mcp.server.JsonRpcErrorCodes.MISSING_REQUIRED_CLIENT_CAPABILITY;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.Files.createDirectories;
+import static java.nio.file.Files.writeString;
+import static org.assertj.core.api.BDDAssertions.then;
 
 /**
  * End-to-end test over real stdio: spawns the packaged server
@@ -33,7 +36,7 @@ class SkillE2EIT {
         try (var client = McpAssured.newStdioClient().build().connect()) {
             client.when()
                     .message(client.newRequest("skills/list"))
-                    .withErrorAssert(err -> assertThat(err.code()).isEqualTo(-32021))
+                    .withErrorAssert(err -> then(err.code()).isEqualTo(MISSING_REQUIRED_CLIENT_CAPABILITY))
                     .send()
                     .thenAssertResults();
         }
@@ -44,7 +47,7 @@ class SkillE2EIT {
         try (var client = McpAssured.newStdioClient()
                 .setClientCapabilities(SKILLS_CAP)
                 // the stdio transport writes JSON with the platform charset; force UTF-8
-                // so multi-byte characters survive and the manifest digest matches
+                // so multibyte characters survive and the manifest digest matches
                 .setEnvironment(Map.of("LANG", "C.UTF-8", "LC_ALL", "C.UTF-8"))
                 .build().connect()) {
             // skills/list advertises the skill with frontmatter and a sha256 manifest
@@ -53,10 +56,10 @@ class SkillE2EIT {
                     .message(client.newRequest("skills/list"))
                     .withAssert(response -> {
                         var skills = response.getJsonObject("result").getJsonArray("skills");
-                        assertThat(skills).hasSize(1);
+                        then(skills).hasSize(1);
                         var skill = skills.getJsonObject(0);
-                        assertThat(skill.getString("uri")).isEqualTo(SKILL_URI);
-                        assertThat(skill.getJsonObject("frontmatter").getString("name"))
+                        then(skill.getString("uri")).isEqualTo(SKILL_URI);
+                        then(skill.getJsonObject("frontmatter").getString("name"))
                                 .isEqualTo("knowledge-graph");
                         var manifest = skill.getJsonArray("resources");
                         var skillMd = manifest.stream()
@@ -64,7 +67,7 @@ class SkillE2EIT {
                                 .filter(r -> r.getString("uri").equals(SKILL_URI))
                                 .findFirst().orElseThrow();
                         digest[0] = skillMd.getString("digest");
-                        assertThat(digest[0]).startsWith("sha256:");
+                        then(digest[0]).startsWith("sha256:");
                     })
                     .send()
                     .thenAssertResults();
@@ -73,8 +76,8 @@ class SkillE2EIT {
             client.when()
                     .resourcesRead(SKILL_URI, r -> {
                         var text = ((TextResourceContents) r.firstContents()).text();
-                        assertThat(text).contains("Typical workflow");
-                        assertThat("sha256:" + sha256(text)).isEqualTo(digest[0]);
+                        then(text).contains("Typical workflow");
+                        then("sha256:" + sha256(text)).isEqualTo(digest[0]);
                     })
                     .thenAssertResults();
         }
@@ -82,9 +85,11 @@ class SkillE2EIT {
 
     @Test
     void skillWorkflowAddsValueOverMcp(@TempDir Path workDir) throws Exception {
-        var data = Files.createDirectories(workDir.resolve("data"));
-        Files.writeString(data.resolve("people.ttl"),
-                "@prefix ex: <http://example.org/> .\nex:alice a ex:Person .\n");
+        var data = createDirectories(workDir.resolve("data"));
+        writeString(data.resolve("people.ttl"), """
+                @prefix p: <https://example.org/people> .
+                p:alice a p:Person .
+                """);
 
         try (var client = McpAssured.newStdioClient()
                 .setClientCapabilities(SKILLS_CAP)
@@ -94,25 +99,25 @@ class SkillE2EIT {
             client.when()
                     .toolsCall("loadDataset",
                             Map.of("name", "ds", "files", List.of("people.ttl")),
-                            r -> assertThat(r.isError()).isFalse())
+                            r -> then(r.isError()).isFalse())
                     .thenAssertResults();
 
             client.when()
                     .toolsCall("sparql",
-                            Map.of("dataset", "ds", "query", "SELECT ?s WHERE { ?s a <http://example.org/Person> }"),
-                            r -> assertThat(r.firstContent().toString()).contains("alice"))
+                            Map.of("dataset", "ds", "query", "SELECT ?s WHERE { ?s a <https://example.org/Person> }"),
+                            r -> then(r.firstContent().toString()).contains("alice"))
                     .thenAssertResults();
 
             client.when()
                     .toolsCall("sparql",
                             Map.of("dataset", "ds", "query",
-                                    "INSERT { <http://example.org/alice> <http://example.org/name> \"Alice\" } WHERE { }"),
-                            r -> assertThat(r.firstContent().toString()).contains("+1"))
+                                    "INSERT { <https://example.org/alice> <https://example.org/name> \"Alice\" } WHERE { }"),
+                            r -> then(r.firstContent().toString()).contains("+1"))
                     .thenAssertResults();
 
             client.when()
                     .toolsCall("validateGraph", Map.of("dataset", "ds", "file", "people.ttl"),
-                            r -> assertThat(r.isError()).isFalse())
+                            r -> then(r.isError()).isFalse())
                     .thenAssertResults();
         }
     }
@@ -120,7 +125,7 @@ class SkillE2EIT {
     private static String sha256(String text) {
         try {
             var md = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(md.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(md.digest(text.getBytes(UTF_8)));
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
