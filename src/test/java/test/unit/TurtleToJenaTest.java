@@ -79,4 +79,111 @@ class TurtleToJenaTest {
 
         then(model.listStatements().next().getPredicate()).isEqualTo(RDF.type);
     }
+
+    @Test void shouldMapLanguageTaggedLiteral() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p "hello"@en .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var stmt = model.listStatements().next();
+        then(stmt.getObject().asLiteral().getString()).isEqualTo("hello");
+        then(stmt.getObject().asLiteral().getLanguage()).isEqualTo("en");
+    }
+
+    @Test void shouldMapTypedLiteral() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+                ex:s ex:p "42"^^xsd:integer .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var stmt = model.listStatements().next();
+        then(stmt.getObject().asLiteral().getDatatypeURI())
+                .isEqualTo("http://www.w3.org/2001/XMLSchema#integer");
+        then(stmt.getObject().asLiteral().getInt()).isEqualTo(42);
+    }
+
+    @Test void shouldMapEmptyBlankNodeSubjectToAnonResource() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                [] a ex:Thing .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var stmt = model.listStatements().next();
+        then(stmt.getSubject().isAnon()).isTrue();
+        then(stmt.getPredicate()).isEqualTo(RDF.type);
+    }
+
+    @Test void shouldMapBlankNodePropertyList() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p [ ex:q ex:r ] .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var stmt = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null).next();
+        then(stmt.getObject().isAnon()).isTrue();
+        then(model.contains(stmt.getObject().asResource(),
+                model.createProperty("https://ex/q"),
+                model.createResource("https://ex/r"))).isTrue();
+    }
+
+    @Test void shouldMapCollectionToRdfList() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ( ex:a ex:b ex:c ) .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var head = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null)
+                .next().getObject().asResource();
+        var list = model.getList(head.asResource());
+        then(list.size()).isEqualTo(3);
+        then(list.get(0)).isEqualTo(model.createResource("https://ex/a"));
+        then(list.get(1)).isEqualTo(model.createResource("https://ex/b"));
+        then(list.get(2)).isEqualTo(model.createResource("https://ex/c"));
+        then(model.listStatements(null, RDF.rest, RDF.nil).toList()).hasSize(1);
+    }
+
+    @Test void shouldMapEmptyCollectionToRdfNil() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p () .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var stmt = model.listStatements().next();
+        then(stmt.getObject().asResource()).isEqualTo(RDF.nil);
+    }
+
+    @Test void shouldBeIsomorphicToJenaParseForExtendedSyntax() {
+        var input = """
+                @prefix ex: <https://ex/> .
+                @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+                [] a owl:AllDisjointClasses ;
+                   owl:members ( ex:A ex:B ) .
+
+                ex:s ex:p "hello"@en , "42"^^xsd:integer , [ ex:q ex:r ] ;
+                   ex:list ( ex:x ex:y ) .
+                """;
+        var doc = TurtleDocument.parse(input);
+
+        var ours = doc.toJenaModel();
+        var jena = ModelFactory.createDefaultModel();
+        jena.read(new StringReader(input), null, "TTL");
+
+        then(ours.isIsomorphicWith(jena)).isTrue();
+    }
 }

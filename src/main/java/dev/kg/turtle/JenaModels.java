@@ -19,19 +19,35 @@ class JenaModels {
     public static Model fromDocument(TurtleDocument doc) {
         var model = ModelFactory.createDefaultModel();
         for (var statement : doc.statements()) {
-            var subject = toResource(doc, statement.subject());
+            var subject = toResource(model, doc, statement.subject());
             for (var po : statement.predicateObjects()) {
                 var predicate = toProperty(doc, po.predicate());
                 for (var object : po.objects()) {
-                    model.add(subject, predicate, toNode(doc, object));
+                    model.add(subject, predicate, toNode(model, doc, object));
                 }
             }
         }
         return model;
     }
 
-    private static Resource toResource(TurtleDocument doc, Term term) {
+    private static Resource toResource(Model model, TurtleDocument doc, Term term) {
+        if (term.raw().startsWith("[")) return anonResource(model, doc, term);
         return ResourceFactory.createResource(toIri(doc, term));
+    }
+
+    /** A blank node term: a fresh anonymous resource, plus its inner predicate-objects if any. */
+    private static Resource anonResource(Model model, TurtleDocument doc, Term term) {
+        var bnode = model.createResource();
+        var raw = term.raw();
+        if (raw.length() > 2) { // "[ ... ]" with inner predicate-objects
+            for (var po : TurtleParser.parsePredicateObjectList(raw.substring(1, raw.length() - 1))) {
+                var predicate = toProperty(doc, po.predicate());
+                for (var object : po.objects()) {
+                    model.add(bnode, predicate, toNode(model, doc, object));
+                }
+            }
+        }
+        return bnode;
     }
 
     private static Property toProperty(TurtleDocument doc, Term term) {
@@ -39,12 +55,51 @@ class JenaModels {
         return ResourceFactory.createProperty(toIri(doc, term));
     }
 
-    private static RDFNode toNode(TurtleDocument doc, Term term) {
+    private static RDFNode toNode(Model model, TurtleDocument doc, Term term) {
         var raw = term.raw();
-        if (raw.startsWith("\"")) {
-            return ResourceFactory.createPlainLiteral(unescape(raw.substring(1, raw.length() - 1)));
-        }
+        if (raw.startsWith("\"") || raw.startsWith("'")) return toLiteral(model, doc, term);
+        if (raw.startsWith("[")) return anonResource(model, doc, term);
+        if (raw.startsWith("(")) return toList(model, doc, term);
         return ResourceFactory.createResource(toIri(doc, term));
+    }
+
+    /** A collection term "( ... )" becomes an RDF list (RDF.nil when empty). */
+    private static RDFNode toList(Model model, TurtleDocument doc, Term term) {
+        var inner = term.raw().substring(1, term.raw().length() - 1);
+        var items = TurtleParser.parseTermList(inner).stream()
+                .map(t -> toNode(model, doc, t))
+                .toList();
+        if (items.isEmpty()) return RDF.nil;
+        return model.createList(items.iterator());
+    }
+
+    /** Splits a raw literal into lexical form + suffix, then maps @lang / ^^datatype / plain. */
+    private static RDFNode toLiteral(Model model, TurtleDocument doc, Term term) {
+        var raw = term.raw();
+        var quote = raw.charAt(0);
+        var quoteLen = raw.startsWith("\"\"\"") || raw.startsWith("'''") ? 3 : 1;
+        int end;
+        if (quoteLen == 3) {
+            end = raw.indexOf(String.valueOf(quote).repeat(3), quoteLen) + 3;
+        } else {
+            end = quoteLen;
+            while (end < raw.length() && raw.charAt(end) != quote) {
+                if (raw.charAt(end) == '\\') end++;
+                end++;
+            }
+            end++; // closing quote
+        }
+        var lexical = unescape(raw.substring(quoteLen, end - quoteLen));
+        var suffix = raw.substring(end);
+        if (suffix.startsWith("@")) return ResourceFactory.createLangLiteral(lexical, suffix.substring(1));
+        if (suffix.startsWith("^^")) {
+            var dt = suffix.substring(2);
+            var dtUri = dt.startsWith("<") && dt.endsWith(">")
+                    ? dt.substring(1, dt.length() - 1)
+                    : toIri(doc, new Term(dt));
+            return model.createTypedLiteral(lexical, dtUri);
+        }
+        return ResourceFactory.createPlainLiteral(lexical);
     }
 
     private static String unescape(String s) {
@@ -80,7 +135,16 @@ class JenaModels {
 
     /** Renders a Jena node as raw Turtle source valid in this document. */
     static String toRawNode(TurtleDocument doc, RDFNode node) {
-        if (node.isLiteral()) return "\"" + escape(node.asLiteral().getLexicalForm()) + "\"";
+        if (node.isLiteral()) {
+            var lit = node.asLiteral();
+            var lex = "\"" + escape(lit.getLexicalForm()) + "\"";
+            if (lit.getLanguage() != null && !lit.getLanguage().isEmpty()) return lex + "@" + lit.getLanguage();
+            var dt = lit.getDatatypeURI();
+            if (dt != null && !dt.equals("http://www.w3.org/2001/XMLSchema#string")) {
+                return lex + "^^" + toRawIri(doc, dt);
+            }
+            return lex;
+        }
         if (node.isURIResource()) return toRawIri(doc, node.asResource().getURI());
         return "_:" + node.asResource().getId().getLabelString();
     }
@@ -124,7 +188,11 @@ class JenaModels {
 
     /** True if a parsed object term resolves to the same Jena node. */
     static boolean sameNode(TurtleDocument doc, Term term, RDFNode node) {
-        if (node.isLiteral()) return term.raw().startsWith("\"") && toNode(doc, term).equals(node);
+        var raw = term.raw();
+        if (node.isLiteral()) {
+            if (!raw.startsWith("\"") && !raw.startsWith("'")) return false;
+            return toNode(ModelFactory.createDefaultModel(), doc, term).equals(node);
+        }
         return sameResource(doc, term, node);
     }
 

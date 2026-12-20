@@ -1,0 +1,11 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "knowledge-graph": {
+      "command": "java",
+      "args": ["-jar", "target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar"],
+      "cwd": ".",
+      "description": "MCP server for RDF knowledge graphs stored as Turtle files (SPARQL, graph mutation, formatting)"
+    }
+  }
+}

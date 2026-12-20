@@ -7,7 +7,10 @@ graphs stored as human-editable Turtle files.
 
 - **Graph file** — a `*.ttl` file under the data root (`kg.data.root`, default `data/`).
   Files are parsed into a rich tree that preserves comments, whitespace and ordering;
-  they are never re-serialized from a semantic model.
+  they are never re-serialized from a semantic model. The parser supports the full
+  Turtle term syntax: IRIs, prefixed names, plain/`@lang`/^^typed literals
+  (single-, double- and triple-quoted), blank nodes (`[]` and `[ p o ]`), and
+  collections (`( ... )`).
 - **Set** — a named working collection of graph files, owned by one MCP session.
   Sessions cannot see or access each other's sets.
 - Jena is used only as a read-only SPARQL engine over a model built *from* our parsed
@@ -78,6 +81,50 @@ runs a second `build` pass with `quarkus.package.jar.type=uber-jar`):
 - `target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar` — uber-jar (~33 MB fat jar, all-in-one)
 
 Dev mode: `quarkus_start` (the server speaks MCP on stdio, so there is no HTTP port).
+
+## Auto-start in pi sessions
+
+The server is not tied to this project — it can be used from **any** pi project.
+Register it as a **user-level** MCP server in `~/.pi/agent/mcp.json` so it starts
+in every session, no project trust needed:
+
+```json
+{
+  "mcpServers": {
+    "knowledge-graph": {
+      "command": "java",
+      "args": ["-jar", "~/.m2/repository/com/github/t1/knowledge-graph-mcp/1.0.0-SNAPSHOT/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar"],
+      "description": "MCP server for RDF knowledge graphs stored as Turtle files"
+    }
+  }
+}
+```
+
+Install the fat jar into the local Maven repository first:
+
+```bash
+/maven package install   # or: mvn install -DskipTests
+```
+
+This copies `knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar` to
+`~/.m2/repository/com/github/t1/knowledge-graph-mcp/1.0.0-SNAPSHOT/`.
+
+Alternatively, keep it project-scoped in `.pi/mcp.json` (this project's setup):
+
+```json
+{
+  "mcpServers": {
+    "knowledge-graph": {
+      "command": "java",
+      "args": ["-jar", "target/knowledge-graph-mcp-1.0.0-SNAPSHOT-runner.jar"]
+    }
+  }
+}
+```
+
+Project-level `.pi/mcp.json` requires the project to be trusted (saved in
+`~/.pi/agent/trust.json`). Verify with `pi mcp list` — it should show
+`knowledge-graph: connected, 15 tools`.
 
 ## Stack
 

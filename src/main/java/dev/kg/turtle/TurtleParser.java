@@ -19,6 +19,31 @@ class TurtleParser {
         return new Parser(text, tokenize(text)).parseDocument();
     }
 
+    /** Parses a predicate-object list (the inside of a blank node {@code [ ... ]}) from raw text. */
+    static List<PredicateObject> parsePredicateObjectList(String text) {
+        var parser = new Parser(text, tokenize(text));
+        var result = new ArrayList<PredicateObject>();
+        while (parser.peekSignificant().kind() != Kind.EOF) {
+            result.add(parser.parsePredicateObject());
+            while (parser.peekSignificantIs(";")) {
+                parser.nextSignificant();
+                if (parser.peekSignificant().kind() == Kind.EOF) break;
+                result.add(parser.parsePredicateObject());
+            }
+        }
+        return result;
+    }
+
+    /** Parses a whitespace-separated term list (the inside of a collection {@code ( ... )}) from raw text. */
+    static List<Term> parseTermList(String text) {
+        var parser = new Parser(text, tokenize(text));
+        var result = new ArrayList<Term>();
+        while (parser.peekSignificant().kind() != Kind.EOF) {
+            result.add(parser.parseTerm());
+        }
+        return result;
+    }
+
     private static List<Token> tokenize(String text) {
         var tokens = new ArrayList<Token>();
         var i = 0;
@@ -40,20 +65,32 @@ class TurtleParser {
                 if (i >= n) throw new TurtleParseException("unterminated IRI at " + start);
                 i++;
                 tokens.add(new Token(Kind.IRI, text.substring(start, i), start));
-            } else if (c == '"') {
+            } else if (c == '"' || c == '\'') {
                 var start = i;
-                i++;
-                while (i < n && text.charAt(i) != '"') {
-                    if (text.charAt(i) == '\\') i++;
+                var triple = i + 2 < n && text.charAt(i + 1) == c && text.charAt(i + 2) == c;
+                if (triple) {
+                    var close = String.valueOf(c).repeat(3);
+                    i += 3;
+                    while (i < n && !text.startsWith(close, i)) {
+                        if (text.charAt(i) == '\\') i++;
+                        i++;
+                    }
+                    if (i >= n) throw new TurtleParseException("unterminated string at " + start);
+                    i += 3;
+                } else {
+                    i++;
+                    while (i < n && text.charAt(i) != c) {
+                        if (text.charAt(i) == '\\') i++;
+                        i++;
+                    }
+                    if (i >= n) throw new TurtleParseException("unterminated string at " + start);
                     i++;
                 }
-                if (i >= n) throw new TurtleParseException("unterminated string at " + start);
-                i++;
                 tokens.add(new Token(Kind.STRING, text.substring(start, i), start));
             } else if (c == '@') {
                 var start = i;
                 i++;
-                while (i < n && Character.isLetter(text.charAt(i))) i++;
+                while (i < n && (Character.isLetterOrDigit(text.charAt(i)) || text.charAt(i) == '-')) i++;
                 tokens.add(new Token(Kind.AT, text.substring(start, i), start));
             } else if (c == '.' || c == ';' || c == ',' || c == '(' || c == ')' || c == '[' || c == ']') {
                 tokens.add(new Token(Kind.PUNCT, text.substring(i, i + 1), i));
@@ -164,9 +201,66 @@ class TurtleParser {
         private Term parseTerm() {
             var t = nextSignificant();
             return switch (t.kind()) {
-                case IRI, PNAME, STRING, NUMBER, WORD -> new Term(t.raw());
+                case IRI, PNAME, NUMBER, WORD -> new Term(t.raw());
+                case STRING -> literalTerm(t);
+                case PUNCT -> switch (t.raw()) {
+                    case "[" -> blankNodeTerm(t);
+                    case "(" -> collectionTerm(t);
+                    default -> throw error("expected term, got '" + t.raw() + "'");
+                };
                 default -> throw error("expected term, got '" + t.raw() + "'");
             };
+        }
+
+        /** A string literal with optional {@code @lang} tag or {@code ^^datatype} suffix. */
+        private Term literalTerm(Token string) {
+            var raw = string.raw();
+            var next = peekSignificant();
+            if (next.kind() == Kind.AT) {
+                nextSignificant();
+                raw += next.raw();
+            } else if (next.kind() == Kind.PUNCT && next.raw().equals("^^")) {
+                nextSignificant();
+                var datatype = nextSignificant();
+                if (datatype.kind() != Kind.IRI && datatype.kind() != Kind.PNAME) {
+                    throw error("expected datatype after ^^, got '" + datatype.raw() + "'");
+                }
+                raw += "^^" + datatype.raw();
+            }
+            return new Term(raw);
+        }
+
+        /** A blank node: {@code []} or {@code [ predicateObjectList ]}. Inner structure stays in the raw text. */
+        private Term blankNodeTerm(Token open) {
+            var start = open.offset();
+            if (!peekSignificantIs("]")) {
+                parsePredicateObject();
+                while (peekSignificantIs(";")) {
+                    nextSignificant();
+                    if (peekSignificantIs("]")) break;
+                    parsePredicateObject();
+                }
+            }
+            var close = nextSignificant();
+            if (!close.raw().equals("]")) throw error("expected ']', got '" + close.raw() + "'");
+            return new Term(source.substring(start, lastEnd));
+        }
+
+        /** A collection: {@code ( term* )}. */
+        private Term collectionTerm(Token open) {
+            var start = open.offset();
+            while (!peekSignificantIs(")")) {
+                if (peek().kind() == Kind.EOF) throw error("unterminated collection");
+                parseTerm();
+            }
+            nextSignificant(); // ')'
+            return new Term(source.substring(start, lastEnd));
+        }
+
+        private Token peekSignificant() {
+            var i = pos;
+            while (tokens.get(i).kind() == Kind.WS || tokens.get(i).kind() == Kind.COMMENT) i++;
+            return tokens.get(i);
         }
 
         private Token peek() {

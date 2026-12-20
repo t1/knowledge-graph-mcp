@@ -73,4 +73,108 @@ class TurtleParserTest {
         thenThrownBy(() -> TurtleDocument.parse(input))
                 .isInstanceOf(TurtleParseException.class);
     }
+
+    @Test void shouldParseLanguageTaggedLiteral() {
+        var input = "ex:s ex:p \"hello\"@en .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("\"hello\"@en");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseLanguageTagWithRegionSubtag() {
+        var input = "ex:s ex:p \"hello\"@en-US .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("\"hello\"@en-US");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseTypedLiteralWithPrefixedDatatype() {
+        var input = "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\nex:s ex:p \"42\"^^xsd:integer .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("\"42\"^^xsd:integer");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseTypedLiteralWithIriDatatype() {
+        var input = "ex:s ex:p \"42\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("\"42\"^^<http://www.w3.org/2001/XMLSchema#integer>");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseEmptyBlankNodeSubject() {
+        var input = "[] a ex:Thing .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().subject().raw()).isEqualTo("[]");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseBlankNodePropertyListAsObject() {
+        var input = "ex:s ex:p [ ex:q ex:r ] .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("[ ex:q ex:r ]");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseBlankNodePropertyListAsSubject() {
+        var input = "[ ex:p ex:o ] ex:q ex:r .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().subject().raw()).isEqualTo("[ ex:p ex:o ]");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseCollectionObject() {
+        var input = "ex:s ex:p ( ex:a ex:b ex:c ) .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("( ex:a ex:b ex:c )");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseEmptyCollection() {
+        var input = "ex:s ex:p () .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("()");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseTripleQuotedString() {
+        var input = "ex:s ex:p \"\"\"multi\nline\"\"\" .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("\"\"\"multi\nline\"\"\"");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseSingleQuotedString() {
+        var input = "ex:s ex:p 'it\\'s' .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw())
+                .isEqualTo("'it\\'s'");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldRejectUnterminatedCollection() {
+        var input = "ex:s ex:p ( ex:a ex:b .\n";
+
+        thenThrownBy(() -> TurtleDocument.parse(input))
+                .isInstanceOf(TurtleParseException.class);
+    }
 }
