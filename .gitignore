@@ -2,5 +2,4 @@ target/
 data/
 *.lock
 .idea/
-AGENTS.md
 *.deleted
