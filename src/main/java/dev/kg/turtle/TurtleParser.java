@@ -98,6 +98,13 @@ class TurtleParser {
             } else if (c == '^' && i + 1 < n && text.charAt(i + 1) == '^') {
                 tokens.add(new Token(Kind.PUNCT, "^^", i));
                 i += 2;
+            } else if (c == ':') {
+                // PNAME_NS with empty prefix: ':' alone (in "@prefix : <...>") or ":localName"
+                var start = i;
+                i++;
+                while (i < n && isWordChar(text.charAt(i))) i++;
+                while (i > start + 1 && text.charAt(i - 1) == '.') i--; // keep a statement-terminating '.'
+                tokens.add(new Token(Kind.PNAME, text.substring(start, i), start));
             } else if (Character.isLetter(c) || c == '_' || Character.isDigit(c) || c == '-' || c == '+') {
                 var start = i;
                 while (i < n && isWordChar(text.charAt(i))) i++;

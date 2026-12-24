@@ -25,6 +25,34 @@ class TurtleParserTest {
         then(doc.render()).isEqualTo("@prefix ex: <https://example.org/> .\n");
     }
 
+    @Test void shouldParseEmptyPrefixDirective() {
+        var input = "@prefix : <https://example.org/> .\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.prefixOf("")).isEqualTo("https://example.org/");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseEmptyPrefixTerms() {
+        var input = "@prefix : <https://ex/> .\n:s :p :o .\n";
+        var doc = TurtleDocument.parse(input);
+
+        var st = doc.statements().getFirst();
+        then(st.subject().raw()).isEqualTo(":s");
+        then(st.predicateObjects().getFirst().predicate().raw()).isEqualTo(":p");
+        then(st.predicateObjects().getFirst().objects().getFirst().raw()).isEqualTo(":o");
+        then(doc.render()).isEqualTo(input);
+    }
+
+    @Test void shouldParseEmptyPrefixTermFollowedDirectlyByDot() {
+        var input = ":s :p :o.\n";
+        var doc = TurtleDocument.parse(input);
+
+        then(doc.statements()).hasSize(1);
+        then(doc.statements().getFirst().predicateObjects().getFirst().objects().getFirst().raw()).isEqualTo(":o");
+        then(doc.render()).isEqualTo(input);
+    }
+
     @Test void shouldParseSimpleTripleStatement() {
         var doc = TurtleDocument.parse("<https://s> <https://p> <https://o> .\n");
 

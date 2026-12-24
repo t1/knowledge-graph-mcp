@@ -173,7 +173,7 @@ class JenaModels {
         var raw = term.raw();
         if (raw.startsWith("<") && raw.endsWith(">")) return raw.substring(1, raw.length() - 1).equals(res.getURI());
         var colon = raw.indexOf(':');
-        if (colon > 0) {
+        if (colon >= 0) { // colon == 0 is the empty prefix (":localName")
             var prefix = doc.prefixOf(raw.substring(0, colon));
             return prefix != null && (prefix + raw.substring(colon + 1)).equals(res.getURI());
         }
@@ -202,7 +202,7 @@ class JenaModels {
             return raw.substring(1, raw.length() - 1);
         }
         var colon = raw.indexOf(':');
-        if (colon > 0) {
+        if (colon >= 0) { // colon == 0 is the empty prefix (":localName")
             var prefix = doc.prefixOf(raw.substring(0, colon));
             if (prefix != null) {
                 return prefix + raw.substring(colon + 1);

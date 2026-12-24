@@ -38,6 +38,53 @@ class TurtleToJenaTest {
                 model.createResource("https://ex/o"))).isTrue();
     }
 
+    @Test void shouldResolveEmptyPrefixTerms() {
+        var doc = TurtleDocument.parse("""
+                @prefix : <https://ex/> .
+                :s :p :o .
+                """);
+
+        var model = doc.toJenaModel();
+
+        then(model.contains(
+                model.createResource("https://ex/s"),
+                model.createProperty("https://ex/p"),
+                model.createResource("https://ex/o"))).isTrue();
+    }
+
+    @Test void shouldBeIsomorphicToJenaParseForEmptyPrefix() {
+        var input = """
+                @prefix : <https://ex/> .
+                @prefix ddd: <https://ddd/> .
+
+                :Shop a ddd:BoundedContext ;
+                    :hasName "Corner Shop" ;
+                    :hasOwner :Alice .
+                """;
+        var doc = TurtleDocument.parse(input);
+
+        var ours = doc.toJenaModel();
+        var jena = ModelFactory.createDefaultModel();
+        jena.read(new StringReader(input), null, "TTL");
+
+        then(ours.isIsomorphicWith(jena)).isTrue();
+    }
+
+    @Test void shouldAnswerSparqlAgainstEmptyPrefixFile() throws Exception {
+        var text = java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/test/resources/turtle/empty-prefix.ttl"));
+        var model = TurtleDocument.parse(text).toJenaModel();
+
+        var q = org.apache.jena.query.QueryExecutionFactory.create(
+                "PREFIX : <https://shop.example.org/> SELECT ?name WHERE { :Shop :hasName ?name }",
+                model);
+        try (var qe = q) {
+            var results = qe.execSelect();
+            then(results.next().getLiteral("name").getString()).isEqualTo("Corner Shop");
+            then(results.hasNext()).isFalse();
+        }
+    }
+
     @Test void shouldMapStringLiteralObject() {
         var doc = TurtleDocument.parse("""
                 @prefix ex: <https://ex/> .

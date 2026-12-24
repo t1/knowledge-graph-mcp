@@ -1,0 +1,10 @@
+# Regression fixture: empty prefix (@prefix :) per Turtle 1.1 PNAME_NS
+@prefix : <https://shop.example.org/> .
+@prefix ddd: <https://ddd.example.org/> .
+
+:Shop a ddd:BoundedContext ;
+    :hasName "Corner Shop" ;
+    :hasOwner :Alice .
+
+:Alice a :Person ;
+    :name "Alice" .
