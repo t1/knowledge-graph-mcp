@@ -4,3 +4,4 @@ data/
 .idea/
 *.deleted
 .claude/
+/.pi/settings/jdtls.json

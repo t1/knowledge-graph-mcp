@@ -1,6 +1,6 @@
 ---
 name: knowledge-graph
-description: Work with RDF knowledge graphs stored as human-editable Turtle files — load datasets, query with SPARQL, and edit triples while comments and formatting are preserved.
+description: Work with RDF knowledge graphs stored as human-editable Turtle (.ttl) files — load datasets, query with SPARQL, and edit triples while comments and formatting are preserved. Use this skill whenever the task involves reading, creating, editing, querying, validating, or formatting .ttl / Turtle / RDF files.
 ---
 
 # Knowledge Graph MCP
