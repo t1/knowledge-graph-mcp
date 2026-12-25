@@ -4,6 +4,7 @@ import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.datatypes.xsd.XSDDatatype;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.ResourceFactory;
 import org.apache.jena.vocabulary.RDF;
@@ -60,7 +61,26 @@ class JenaModels {
         if (raw.startsWith("\"") || raw.startsWith("'")) return toLiteral(model, doc, term);
         if (raw.startsWith("[")) return anonResource(model, doc, term);
         if (raw.startsWith("(")) return toList(model, doc, term);
+        if (isBoolean(raw)) return model.createTypedLiteral(raw, XSDDatatype.XSDboolean.getURI());
+        if (isNumber(raw)) return model.createTypedLiteral(raw, numberDatatype(raw).getURI());
         return ResourceFactory.createResource(toIri(doc, term));
+    }
+
+    /** True for a bare Turtle boolean literal term ({@code true} / {@code false}). */
+    private static boolean isBoolean(String raw) {
+        return raw.equals("true") || raw.equals("false");
+    }
+
+    /** True for a bare Turtle numeric literal term (integer, decimal or double). */
+    private static boolean isNumber(String raw) {
+        return raw.matches("[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?");
+    }
+
+    /** The XSD datatype a bare numeric literal term carries per the Turtle grammar. */
+    private static XSDDatatype numberDatatype(String raw) {
+        if (raw.indexOf('e') >= 0 || raw.indexOf('E') >= 0) return XSDDatatype.XSDdouble;
+        if (raw.indexOf('.') >= 0) return XSDDatatype.XSDdecimal;
+        return XSDDatatype.XSDinteger;
     }
 
     /** A collection term "( ... )" becomes an RDF list (RDF.nil when empty). */
@@ -190,7 +210,7 @@ class JenaModels {
     static boolean sameNode(TurtleDocument doc, Term term, RDFNode node) {
         var raw = term.raw();
         if (node.isLiteral()) {
-            if (!raw.startsWith("\"") && !raw.startsWith("'")) return false;
+            if (!raw.startsWith("\"") && !raw.startsWith("'") && !isBoolean(raw) && !isNumber(raw)) return false;
             return toNode(ModelFactory.createDefaultModel(), doc, term).equals(node);
         }
         return sameResource(doc, term, node);

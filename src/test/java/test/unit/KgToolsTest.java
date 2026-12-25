@@ -373,6 +373,59 @@ class KgToolsTest {
         then(invalid).contains("invalid");
     }
 
+    @Test void shouldLoadDatasetWithPathOutsideDataRoot() throws Exception {
+        var outside = dir.getParent().resolve("outside-" + java.util.UUID.randomUUID() + ".ttl");
+        Files.writeString(outside, """
+                @prefix ex: <https://ex/> .
+                ex:s ex:p ex:o .
+                """);
+        try {
+            var tools = tools();
+            var conn = new FakeConnection("s1");
+
+            var viaAbsolute = tools.loadDataset(conn, "abs", List.of(outside.toString()));
+            var viaDotDot = tools.loadDataset(conn, "rel", List.of("../" + outside.getFileName()));
+
+            then(viaAbsolute).contains("loaded dataset 'abs'").contains("1 file(s)");
+            then(viaDotDot).contains("loaded dataset 'rel'").contains("1 file(s)");
+            then(tools.sparql(conn, "abs", "PREFIX ex: <https://ex/> SELECT ?o WHERE { ex:s ex:p ?o }"))
+                    .contains("https://ex/o");
+        } finally {
+            Files.deleteIfExists(outside);
+        }
+    }
+
+    @Test void shouldReportMissingFileOnLoadDatasetInsteadOfThrowing() {
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+
+        var result = tools.loadDataset(conn, "bad", List.of("data/shop/sales.ttl"));
+
+        then(result).startsWith("no such file:").contains("data/shop/sales.ttl");
+        then(tools.listDatasets(conn)).isEmpty();
+    }
+
+    @Test void shouldQueryMultiFileDatasetWhenOneFileHasBooleanLiteral() throws Exception {
+        Files.writeString(dir.resolve("sales.ttl"), """
+                @prefix ddd: <https://ddd/> .
+                ddd:Sales ddd:synchronous true .
+                """);
+        Files.writeString(dir.resolve("orders.ttl"), """
+                @prefix ex: <https://ex/> .
+                ex:Order ex:total 42 .
+                """);
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "shop", List.of("sales.ttl", "orders.ttl"));
+
+        var ask = tools.sparql(conn, "shop", "PREFIX ddd: <https://ddd/> ASK { ?s ddd:synchronous true }");
+        var select = tools.sparql(conn, "shop", "SELECT ?s ?p ?o WHERE { ?s ?p ?o }");
+
+        then(ask).isEqualTo("true");
+        then(select).contains("https://ddd/Sales").contains("https://ddd/synchronous")
+                .contains("https://ex/Order").contains("42");
+    }
+
     @Test void shouldUnloadDatasetViaTool() throws Exception {
         var file = writeGraph();
         var tools = tools();

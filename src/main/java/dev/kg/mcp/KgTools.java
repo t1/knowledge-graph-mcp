@@ -56,6 +56,20 @@ public class KgTools {
         return file.startsWith("http://") || file.startsWith("https://");
     }
 
+    /**
+     * Resolves a file argument to an absolute path: data-root-relative first, then as
+     * given (absolute or working-directory-relative, e.g. {@code ../other/file.ttl}).
+     * Falls back to the data-root-relative path when neither exists, so error messages
+     * name the file as the caller wrote it.
+     */
+    private java.nio.file.Path resolveFile(String file) {
+        var inRoot = store.root().resolve(file).toAbsolutePath().normalize();
+        if (java.nio.file.Files.exists(inRoot)) return inRoot;
+        var asGiven = java.nio.file.Path.of(file).toAbsolutePath().normalize();
+        if (java.nio.file.Files.exists(asGiven)) return asGiven;
+        return inRoot;
+    }
+
     /** Remote files are read-only; returns the rejection message for a URL, null otherwise. */
     private static String readOnlyIfUrl(String file) {
         return isUrl(file) ? "read-only: cannot modify remote file " + file : null;
@@ -64,8 +78,14 @@ public class KgTools {
     @Tool(description = "Create (load) a new dataset from graph files (paths relative to the data root, or http(s) URLs for read-only remote files)")
     public String loadDataset(McpConnection conn,
                             @ToolArg(description = "name of the dataset") String name,
-                            @ToolArg(description = "graph files in the dataset: paths relative to the data root or http(s) URLs") List<String> files) {
-        var paths = files.stream().filter(f -> !isUrl(f)).map(f -> store.root().resolve(f)).toList();
+                            @ToolArg(description = "graph files in the dataset: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
+        var paths = new java.util.ArrayList<java.nio.file.Path>();
+        for (var f : files) {
+            if (isUrl(f)) continue;
+            var path = resolveFile(f);
+            if (!java.nio.file.Files.exists(path)) return "no such file: " + f;
+            paths.add(path);
+        }
         var dataset = registry.createDataset(conn.id(), name, store, paths);
         for (var file : files) {
             if (!isUrl(file)) continue;
@@ -78,7 +98,12 @@ public class KgTools {
         }
         dataset.setChangeListener(changeSink::fileChanged);
         resourceRegistrar.register(conn, dataset);
-        dataset.sync();
+        try {
+            dataset.sync();
+        } catch (dev.kg.turtle.TurtleParseException e) {
+            registry.unloadDataset(conn.id(), name);
+            return "invalid turtle in dataset '" + name + "': " + e.getMessage();
+        }
         return "loaded dataset '" + name + "' with " + files.size() + " file(s)";
     }
 
@@ -108,7 +133,7 @@ public class KgTools {
             resourceRegistrar.notifyListChanged(conn);
             return "ok";
         }
-        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        var path = resolveFile(file);
         if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
         ds.get().loadFile(path);
         resourceRegistrar.registerFile(conn, ds.get(), path);
@@ -128,7 +153,7 @@ public class KgTools {
             resourceRegistrar.notifyListChanged(conn);
             return "ok";
         }
-        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        var path = resolveFile(file);
         ds.get().unloadFile(path);
         resourceRegistrar.unregisterFile(ds.get(), path);
         resourceRegistrar.notifyListChanged(conn);
@@ -141,7 +166,7 @@ public class KgTools {
                              @ToolArg(description = "file path relative to the data root") String file) {
         var ds = registry.getDataset(conn.id(), dataset);
         if (ds.isEmpty()) return "no such dataset: " + dataset;
-        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        var path = resolveFile(file);
         if (java.nio.file.Files.exists(path)) return "already exists: " + file;
         try {
             java.nio.file.Files.writeString(path, "");
@@ -163,7 +188,7 @@ public class KgTools {
         if (ds.isEmpty()) return "no such dataset: " + dataset;
         var ro = readOnlyIfUrl(file);
         if (ro != null) return ro;
-        var path = store.root().resolve(file).toAbsolutePath().normalize();
+        var path = resolveFile(file);
         try {
             ds.get().removeFile(path, conn.id());
         } catch (dev.kg.store.FileConflictException e) {
@@ -202,7 +227,7 @@ public class KgTools {
                     .orElse("no such file: " + file);
         }
         ks.get().sync();
-        return store.load(store.root().resolve(file)).document().render();
+        return store.load(resolveFile(file)).document().render();
     }
 
     private static final long QUERY_TIMEOUT_MS = 10_000;
@@ -268,7 +293,7 @@ public class KgTools {
         var ro = readOnlyIfUrl(file);
         if (ro != null) return ro;
         try {
-            ks.get().addTriple(store.root().resolve(file), subject, predicate, object);
+            ks.get().addTriple(resolveFile(file), subject, predicate, object);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -287,7 +312,7 @@ public class KgTools {
         var ro = readOnlyIfUrl(file);
         if (ro != null) return ro;
         try {
-            var removed = ks.get().removeTriple(store.root().resolve(file), subject, predicate, object);
+            var removed = ks.get().removeTriple(resolveFile(file), subject, predicate, object);
             return removed ? "ok" : "not found";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -304,7 +329,7 @@ public class KgTools {
         var ro = readOnlyIfUrl(file);
         if (ro != null) return ro;
         try {
-            ks.get().formatFile(store.root().resolve(file), predicateOrder == null ? List.of() : predicateOrder);
+            ks.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -321,7 +346,7 @@ public class KgTools {
         var ro = readOnlyIfUrl(file);
         if (ro != null) return ro;
         try {
-            ks.get().addComment(store.root().resolve(file), comment);
+            ks.get().addComment(resolveFile(file), comment);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -342,7 +367,7 @@ public class KgTools {
                 return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
             }
             ks.get().sync();
-            var doc = store.load(store.root().resolve(file)).document();
+            var doc = store.load(resolveFile(file)).document();
             return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
         } catch (dev.kg.turtle.TurtleParseException e) {
             return "invalid: " + e.getMessage();

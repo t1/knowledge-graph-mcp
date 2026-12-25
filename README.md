@@ -9,7 +9,8 @@ graphs stored as human-editable Turtle files.
   Files are parsed into a rich tree that preserves comments, whitespace and ordering;
   they are never re-serialized from a semantic model. The parser supports the full
   Turtle term syntax: IRIs, prefixed names, plain/`@lang`/^^typed literals
-  (single-, double- and triple-quoted), blank nodes (`[]` and `[ p o ]`), and
+  (single-, double- and triple-quoted), boolean and numeric literals
+  (`true`/`false`, `42`, `3.14`, `1e3`), blank nodes (`[]` and `[ p o ]`), and
   collections (`( ... )`).
 - **Set** — a named working collection of graph files, owned by one MCP session.
   Sessions cannot see or access each other's sets.
@@ -26,7 +27,7 @@ graphs stored as human-editable Turtle files.
 | Tool | Description |
 |---|---|
 | `listDatasets` | list this session's datasets |
-| `loadDataset` | load a dataset from existing files (paths relative to the data root, or http(s) URLs for read-only remote files) |
+| `loadDataset` | load a dataset from existing files (paths relative to the data root; absolute and `../`-style paths also work; missing files are reported as `no such file: ...`), or http(s) URLs for read-only remote files |
 | `unloadDataset` | unload a dataset from this session (files on disk untouched) |
 | `listFiles` | list files of a dataset (local paths and remote URLs) |
 | `loadFile` / `unloadFile` | add an existing file or remote URL to / remove it from a dataset (disk/remote untouched) |

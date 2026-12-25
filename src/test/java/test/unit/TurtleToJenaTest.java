@@ -213,6 +213,80 @@ class TurtleToJenaTest {
         then(stmt.getObject().asResource()).isEqualTo(RDF.nil);
     }
 
+    @Test void shouldMapBooleanLiterals() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p true ; ex:q false .
+                """);
+
+        var model = doc.toJenaModel();
+
+        then(model.size()).isEqualTo(2);
+        var stmts = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null).toList();
+        then(stmts.getFirst().getObject().asLiteral().getDatatypeURI())
+                .isEqualTo("http://www.w3.org/2001/XMLSchema#boolean");
+        then(stmts.getFirst().getObject().asLiteral().getBoolean()).isTrue();
+        var jena = ModelFactory.createDefaultModel();
+        jena.read(new StringReader("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p true ; ex:q false .
+                """), null, "TTL");
+        then(model.isIsomorphicWith(jena)).isTrue();
+    }
+
+    @Test void shouldMapNumericLiterals() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:i 42 ; ex:n -7 ; ex:d 3.14 ; ex:e 1e3 .
+                """);
+
+        var model = doc.toJenaModel();
+
+        var jena = ModelFactory.createDefaultModel();
+        jena.read(new StringReader("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:i 42 ; ex:n -7 ; ex:d 3.14 ; ex:e 1e3 .
+                """), null, "TTL");
+        then(model.isIsomorphicWith(jena)).isTrue();
+        then(model.listStatements(null, model.createProperty("https://ex/i"), (org.apache.jena.rdf.model.RDFNode) null)
+                .next().getObject().asLiteral().getDatatypeURI())
+                .isEqualTo("http://www.w3.org/2001/XMLSchema#integer");
+        then(model.listStatements(null, model.createProperty("https://ex/d"), (org.apache.jena.rdf.model.RDFNode) null)
+                .next().getObject().asLiteral().getDatatypeURI())
+                .isEqualTo("http://www.w3.org/2001/XMLSchema#decimal");
+        then(model.listStatements(null, model.createProperty("https://ex/e"), (org.apache.jena.rdf.model.RDFNode) null)
+                .next().getObject().asLiteral().getDatatypeURI())
+                .isEqualTo("http://www.w3.org/2001/XMLSchema#double");
+    }
+
+    @Test void shouldMatchBooleanLiteralJenaStatement() {
+        var doc = TurtleDocument.parse("""
+                @prefix ex: <https://ex/> .
+                ex:s ex:p true .
+                """);
+
+        var model = doc.toJenaModel();
+        var target = model.listStatements().next();
+
+        then(doc.containsJenaStatement(target)).isTrue();
+        then(doc.removeJenaStatement(target)).isTrue();
+        then(doc.statements()).isEmpty();
+    }
+
+    @Test void shouldAnswerSparqlOverBooleanLiterals() {
+        var doc = TurtleDocument.parse("""
+                @prefix ddd: <https://ddd/> .
+                ddd:Sales ddd:synchronous true .
+                """);
+
+        var q = org.apache.jena.query.QueryExecutionFactory.create(
+                "PREFIX ddd: <https://ddd/> ASK { ?s ddd:synchronous true }",
+                doc.toJenaModel());
+        try (var qe = q) {
+            then(qe.execAsk()).isTrue();
+        }
+    }
+
     @Test void shouldBeIsomorphicToJenaParseForExtendedSyntax() {
         var input = """
                 @prefix ex: <https://ex/> .
