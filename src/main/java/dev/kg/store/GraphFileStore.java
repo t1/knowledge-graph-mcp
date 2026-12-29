@@ -64,7 +64,9 @@ public class GraphFileStore {
     public void save(Path file, LoadedFile loadedFile) {
         var path = normalize(file);
         try {
-            var tmp = Files.createTempFile(root, ".tmp-", ".ttl");
+            // temp file next to the target so the ATOMIC_MOVE stays on one filesystem
+        // (files outside the data root would break a root-relative temp file)
+        var tmp = Files.createTempFile(path.getParent(), ".tmp-", ".ttl");
             Files.writeString(tmp, loadedFile.document().render());
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             loaded.put(path, new LoadedFile(path, loadedFile.document(), state(path)));
@@ -128,6 +130,7 @@ public class GraphFileStore {
      * Cross-process exclusive lock on the sidecar {@code <file>.lock}.
      *
      * @return the lock, or null if another process holds it
+     * @throws FileConflictException if this JVM already holds the lock via another channel
      */
     public FileLock acquireSidecarLock(Path file) throws IOException {
         var lockFile = normalize(file).resolveSibling(normalize(file).getFileName() + ".lock");
@@ -135,9 +138,9 @@ public class GraphFileStore {
         try {
             return channel.tryLock();
         } catch (OverlappingFileLockException e) {
-            // same JVM already holds a lock on this file
+            // same JVM already holds a lock on this file via another channel
             channel.close();
-            return null;
+            throw new FileConflictException("file lock already held in this process: " + file);
         }
     }
 

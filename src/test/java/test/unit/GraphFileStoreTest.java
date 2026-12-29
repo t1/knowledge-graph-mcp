@@ -1,5 +1,6 @@
 package test.unit;
 
+import dev.kg.store.FileConflictException;
 import dev.kg.store.GraphFileStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -8,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.BDDAssertions.then;
+import static org.assertj.core.api.BDDAssertions.thenThrownBy;
 
 class GraphFileStoreTest {
 
@@ -74,9 +76,10 @@ class GraphFileStoreTest {
 
         try (var first = store.acquireSidecarLock(file)) {
             then(first).isNotNull();
-            try (var second = store.acquireSidecarLock(file)) {
-                then(second).isNull();
-            }
+            // same JVM, second channel on the same file: distinct from a cross-process lock
+            thenThrownBy(() -> store.acquireSidecarLock(file))
+                    .isInstanceOf(FileConflictException.class)
+                    .hasMessageContaining("already held in this process");
         }
         then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
     }

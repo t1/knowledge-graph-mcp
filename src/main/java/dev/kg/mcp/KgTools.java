@@ -8,8 +8,11 @@ import io.quarkiverse.mcp.server.ToolArg;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.jena.query.ARQ;
+import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryExecution;
+import org.apache.jena.query.QueryExecutionFactory;
 import org.apache.jena.query.QueryFactory;
+import org.apache.jena.query.QueryParseException;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
@@ -249,15 +252,16 @@ public class KgTools {
             } catch (Exception e) {
                 return "update error: " + e.getMessage();
             }
-        } catch (org.apache.jena.query.QueryParseException notAnUpdate) {
+        } catch (QueryParseException notAnUpdate) {
+            // not an update — fall through to query parsing
         }
-        org.apache.jena.query.Query q;
+        Query q;
         try {
             q = QueryFactory.create(query);
-        } catch (org.apache.jena.query.QueryParseException e) {
+        } catch (QueryParseException e) {
             return "query error: " + e.getMessage();
         }
-        try (QueryExecution qe = org.apache.jena.query.QueryExecutionFactory.create(q, ks.get().toDataset())) {
+        try (QueryExecution qe = QueryExecutionFactory.create(q, ks.get().toDataset())) {
             qe.getContext().set(ARQ.queryTimeout, QUERY_TIMEOUT_MS);
             if (q.isSelectType()) return formatSelect(qe.execSelect());
             if (q.isAskType()) return String.valueOf(qe.execAsk());

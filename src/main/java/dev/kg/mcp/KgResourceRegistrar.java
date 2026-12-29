@@ -33,7 +33,6 @@ public class KgResourceRegistrar implements ResourceRegistrar {
         resourceManager.notifyListChanged(c -> c.id().equals(conn.id()));
     }
 
-    @SuppressWarnings("unused")
     public void registerFile(McpConnection conn, KnowledgeDataset dataset, Path file) {
         var uri = ResourceUris.forFile(dataset.name(), store, file);
         resourceManager.newResource(uri)

@@ -106,7 +106,6 @@ public class KnowledgeDataset {
      * Deletes a file from disk (with tombstone) and unloads it from this dataset.
      * Conflict-aborts if the file changed on disk since this dataset last synced it.
      */
-    @SuppressWarnings("unused")
     public void removeFile(Path file, String actor) {
         withLockedFile(file, loaded -> {
             store.deleteFile(file, actor);

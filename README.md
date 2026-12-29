@@ -141,7 +141,7 @@ Project-level `.pi/mcp.json` requires the project to be trusted (saved in
 
 - Quarkus 4.0.2, JDK 25
 - `io.quarkiverse.mcp:quarkus-mcp-server-stdio` 3.0.0.Beta1 (stdio transport; SSE/HTTP planned)
-- Apache Jena 6.3.0 (`jena-arq`) for SPARQL
+- Apache Jena 6.4.0 (`jena-arq`) for SPARQL
 
 Guides: [Quarkus MCP server guide](https://docs.quarkiverse.io/quarkus-mcp-server/dev/index.html),
 [Quarkus getting started](https://quarkus.io/guides/getting-started),
