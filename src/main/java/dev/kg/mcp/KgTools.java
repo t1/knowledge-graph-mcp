@@ -251,7 +251,12 @@ public class KgTools {
             }
         } catch (org.apache.jena.query.QueryParseException notAnUpdate) {
         }
-        var q = QueryFactory.create(query);
+        org.apache.jena.query.Query q;
+        try {
+            q = QueryFactory.create(query);
+        } catch (org.apache.jena.query.QueryParseException e) {
+            return "query error: " + e.getMessage();
+        }
         try (QueryExecution qe = org.apache.jena.query.QueryExecutionFactory.create(q, ks.get().toDataset())) {
             qe.getContext().set(ARQ.queryTimeout, QUERY_TIMEOUT_MS);
             if (q.isSelectType()) return formatSelect(qe.execSelect());

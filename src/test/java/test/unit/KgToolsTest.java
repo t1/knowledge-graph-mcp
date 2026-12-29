@@ -426,6 +426,17 @@ class KgToolsTest {
                 .contains("https://ex/Order").contains("42");
     }
 
+    @Test void shouldSurfaceParserErrorForUndeclaredPrefix() throws Exception {
+        writeGraph();
+        var tools = tools();
+        var conn = new FakeConnection("s1");
+        tools.loadDataset(conn, "work", List.of("a.ttl"));
+
+        var result = tools.sparql(conn, "work", "SELECT ?label WHERE { <https://ex/s> rdfs:label ?label }");
+
+        then(result).startsWith("query error:").contains("rdfs");
+    }
+
     @Test void shouldUnloadDatasetViaTool() throws Exception {
         var file = writeGraph();
         var tools = tools();
