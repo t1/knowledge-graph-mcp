@@ -30,9 +30,9 @@ public class KgResources {
     public TextResourceContents readFile(McpConnection conn,
                                          @ResourceTemplateArg(name = "set") String set,
                                          @ResourceTemplateArg(name = "file") String file) {
-        var ks = registry.getDataset(conn.id(), set);
-        if (ks.isEmpty()) throw new IllegalArgumentException("no such set: " + set);
-        ks.get().sync();
+        var knowledgeSet = registry.getDataset(conn.id(), set);
+        if (knowledgeSet.isEmpty()) throw new IllegalArgumentException("no such set: " + set);
+        knowledgeSet.get().sync();
         var text = store.load(store.root().resolve(file)).document().render();
         return TextResourceContents.create("kg://set/" + set + "/file/" + file, text);
     }

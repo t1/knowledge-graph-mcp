@@ -21,9 +21,9 @@ class JenaModels {
         var model = ModelFactory.createDefaultModel();
         for (var statement : doc.statements()) {
             var subject = toResource(model, doc, statement.subject());
-            for (var po : statement.predicateObjects()) {
-                var predicate = toProperty(doc, po.predicate());
-                for (var object : po.objects()) {
+            for (var predicateObject : statement.predicateObjects()) {
+                var predicate = toProperty(doc, predicateObject.predicate());
+                for (var object : predicateObject.objects()) {
                     model.add(subject, predicate, toNode(model, doc, object));
                 }
             }
@@ -41,9 +41,9 @@ class JenaModels {
         var bnode = model.createResource();
         var raw = term.raw();
         if (raw.length() > 2) { // "[ ... ]" with inner predicate-objects
-            for (var po : TurtleParser.parsePredicateObjectList(raw.substring(1, raw.length() - 1))) {
-                var predicate = toProperty(doc, po.predicate());
-                for (var object : po.objects()) {
+            for (var predicateObject : TurtleParser.parsePredicateObjectList(raw.substring(1, raw.length() - 1))) {
+                var predicate = toProperty(doc, predicateObject.predicate());
+                for (var object : predicateObject.objects()) {
                     model.add(bnode, predicate, toNode(model, doc, object));
                 }
             }
@@ -113,22 +113,22 @@ class JenaModels {
         var suffix = raw.substring(end);
         if (suffix.startsWith("@")) return ResourceFactory.createLangLiteral(lexical, suffix.substring(1));
         if (suffix.startsWith("^^")) {
-            var dt = suffix.substring(2);
-            var dtUri = dt.startsWith("<") && dt.endsWith(">")
-                    ? dt.substring(1, dt.length() - 1)
-                    : toIri(doc, new Term(dt));
+            var datatype = suffix.substring(2);
+            var dtUri = datatype.startsWith("<") && datatype.endsWith(">")
+                    ? datatype.substring(1, datatype.length() - 1)
+                    : toIri(doc, new Term(datatype));
             return model.createTypedLiteral(lexical, dtUri);
         }
         return ResourceFactory.createPlainLiteral(lexical);
     }
 
     private static String unescape(String s) {
-        var sb = new StringBuilder();
+        var text = new StringBuilder();
         for (var i = 0; i < s.length(); i++) {
             var c = s.charAt(i);
             if (c == '\\' && i + 1 < s.length()) {
                 var next = s.charAt(++i);
-                sb.append(switch (next) {
+                text.append(switch (next) {
                     case 'n' -> '\n';
                     case 't' -> '\t';
                     case 'r' -> '\r';
@@ -137,10 +137,10 @@ class JenaModels {
                     default -> next;
                 });
             } else {
-                sb.append(c);
+                text.append(c);
             }
         }
-        return sb.toString();
+        return text.toString();
     }
 
     /** Renders an IRI back to raw Turtle, compressing with a prefix the document declares. */
@@ -159,9 +159,9 @@ class JenaModels {
             var lit = node.asLiteral();
             var lex = "\"" + escape(lit.getLexicalForm()) + "\"";
             if (lit.getLanguage() != null && !lit.getLanguage().isEmpty()) return lex + "@" + lit.getLanguage();
-            var dt = lit.getDatatypeURI();
-            if (dt != null && !dt.equals("http://www.w3.org/2001/XMLSchema#string")) {
-                return lex + "^^" + toRawIri(doc, dt);
+            var datatype = lit.getDatatypeURI();
+            if (datatype != null && !datatype.equals("http://www.w3.org/2001/XMLSchema#string")) {
+                return lex + "^^" + toRawIri(doc, datatype);
             }
             return lex;
         }
@@ -170,10 +170,10 @@ class JenaModels {
     }
 
     private static String escape(String s) {
-        var sb = new StringBuilder();
+        var text = new StringBuilder();
         for (var i = 0; i < s.length(); i++) {
             var c = s.charAt(i);
-            sb.append(switch (c) {
+            text.append(switch (c) {
                 case '\\' -> "\\\\";
                 case '"' -> "\\\"";
                 case '\n' -> "\\n";
@@ -182,7 +182,7 @@ class JenaModels {
                 default -> String.valueOf(c);
             });
         }
-        return sb.toString();
+        return text.toString();
     }
 
     /** True if a parsed subject term resolves to the same resource as the Jena node. */

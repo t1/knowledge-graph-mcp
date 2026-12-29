@@ -199,23 +199,23 @@ class TurtleParser {
         }
 
         private Term parseVerb() {
-            var t = nextSignificant();
-            if (t.kind() == Kind.WORD && t.raw().equals("a")) return new Term(t.raw());
-            if (t.kind() != Kind.IRI && t.kind() != Kind.PNAME) throw error("expected predicate, got " + t.raw());
-            return new Term(t.raw());
+            var token = nextSignificant();
+            if (token.kind() == Kind.WORD && token.raw().equals("a")) return new Term(token.raw());
+            if (token.kind() != Kind.IRI && token.kind() != Kind.PNAME) throw error("expected predicate, got " + token.raw());
+            return new Term(token.raw());
         }
 
         private Term parseTerm() {
-            var t = nextSignificant();
-            return switch (t.kind()) {
-                case IRI, PNAME, NUMBER, WORD -> new Term(t.raw());
-                case STRING -> literalTerm(t);
-                case PUNCT -> switch (t.raw()) {
-                    case "[" -> blankNodeTerm(t);
-                    case "(" -> collectionTerm(t);
-                    default -> throw error("expected term, got '" + t.raw() + "'");
+            var token = nextSignificant();
+            return switch (token.kind()) {
+                case IRI, PNAME, NUMBER, WORD -> new Term(token.raw());
+                case STRING -> literalTerm(token);
+                case PUNCT -> switch (token.raw()) {
+                    case "[" -> blankNodeTerm(token);
+                    case "(" -> collectionTerm(token);
+                    default -> throw error("expected term, got '" + token.raw() + "'");
                 };
-                default -> throw error("expected term, got '" + t.raw() + "'");
+                default -> throw error("expected term, got '" + token.raw() + "'");
             };
         }
 
@@ -276,10 +276,10 @@ class TurtleParser {
 
         private Token nextSignificant() {
             while (peek().kind() == Kind.WS || peek().kind() == Kind.COMMENT) pos++;
-            var t = tokens.get(pos);
+            var token = tokens.get(pos);
             pos++;
-            lastEnd = t.offset() + t.raw().length();
-            return t;
+            lastEnd = token.offset() + token.raw().length();
+            return token;
         }
 
         private boolean peekSignificantIs(String punct) {
@@ -289,9 +289,9 @@ class TurtleParser {
         }
 
         private void expectDot() {
-            var t = nextSignificant();
-            if (t.kind() != Kind.PUNCT || !t.raw().equals(".")) {
-                throw error("expected '.', got '" + t.raw() + "'");
+            var token = nextSignificant();
+            if (token.kind() != Kind.PUNCT || !token.raw().equals(".")) {
+                throw error("expected '.', got '" + token.raw() + "'");
             }
         }
 

@@ -83,17 +83,17 @@ public class KgTools {
                             @ToolArg(description = "name of the dataset") String name,
                             @ToolArg(description = "graph files in the dataset: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
         var paths = new java.util.ArrayList<java.nio.file.Path>();
-        for (var f : files) {
-            if (isUrl(f)) continue;
-            var path = resolveFile(f);
-            if (!java.nio.file.Files.exists(path)) return "no such file: " + f;
+        for (var file : files) {
+            if (isUrl(file)) continue;
+            var path = resolveFile(file);
+            if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
             paths.add(path);
         }
         var dataset = registry.createDataset(conn.id(), name, store, paths);
-        for (var file : files) {
-            if (!isUrl(file)) continue;
+        for (var url : files) {
+            if (!isUrl(url)) continue;
             try {
-                dataset.addRemote(file);
+                dataset.addRemote(url);
             } catch (dev.kg.store.RemoteFetchException e) {
                 registry.unloadDataset(conn.id(), name);
                 return "error: " + e.getMessage();
@@ -113,9 +113,9 @@ public class KgTools {
     @Tool(description = "Unload a dataset from this session (files on disk are untouched)")
     public String unloadDataset(McpConnection conn,
                                @ToolArg(description = "dataset name") String dataset) {
-        var ds = registry.getDataset(conn.id(), dataset);
-        if (ds.isEmpty()) return "no such dataset: " + dataset;
-        for (var file : ds.get().files()) resourceRegistrar.unregisterFile(ds.get(), file);
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        for (var file : knowledgeSet.get().files()) resourceRegistrar.unregisterFile(knowledgeSet.get(), file);
         registry.unloadDataset(conn.id(), dataset);
         resourceRegistrar.notifyListChanged(conn);
         return "unloaded dataset '" + dataset + "'";
@@ -125,11 +125,11 @@ public class KgTools {
     public String loadFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
                            @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file) {
-        var ds = registry.getDataset(conn.id(), dataset);
-        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
             try {
-                ds.get().addRemote(file);
+                knowledgeSet.get().addRemote(file);
             } catch (dev.kg.store.RemoteFetchException e) {
                 return "error: " + e.getMessage();
             }
@@ -138,8 +138,8 @@ public class KgTools {
         }
         var path = resolveFile(file);
         if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
-        ds.get().loadFile(path);
-        resourceRegistrar.registerFile(conn, ds.get(), path);
+        knowledgeSet.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, knowledgeSet.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
@@ -148,17 +148,17 @@ public class KgTools {
     public String unloadFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote file") String file) {
-        var ds = registry.getDataset(conn.id(), dataset);
-        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
-            if (ds.get().remote(file).isEmpty()) return "no such file: " + file;
-            ds.get().unloadRemote(file);
+            if (knowledgeSet.get().remote(file).isEmpty()) return "no such file: " + file;
+            knowledgeSet.get().unloadRemote(file);
             resourceRegistrar.notifyListChanged(conn);
             return "ok";
         }
         var path = resolveFile(file);
-        ds.get().unloadFile(path);
-        resourceRegistrar.unregisterFile(ds.get(), path);
+        knowledgeSet.get().unloadFile(path);
+        resourceRegistrar.unregisterFile(knowledgeSet.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
@@ -167,8 +167,8 @@ public class KgTools {
     public String createFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root") String file) {
-        var ds = registry.getDataset(conn.id(), dataset);
-        if (ds.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var path = resolveFile(file);
         if (java.nio.file.Files.exists(path)) return "already exists: " + file;
         try {
@@ -177,8 +177,8 @@ public class KgTools {
         } catch (java.io.IOException e) {
             return "error: " + e.getMessage();
         }
-        ds.get().loadFile(path);
-        resourceRegistrar.registerFile(conn, ds.get(), path);
+        knowledgeSet.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, knowledgeSet.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
@@ -187,17 +187,17 @@ public class KgTools {
     public String removeFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root") String file) {
-        var ds = registry.getDataset(conn.id(), dataset);
-        if (ds.isEmpty()) return "no such dataset: " + dataset;
-        var ro = readOnlyIfUrl(file);
-        if (ro != null) return ro;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        var readOnly = readOnlyIfUrl(file);
+        if (readOnly != null) return readOnly;
         var path = resolveFile(file);
         try {
-            ds.get().removeFile(path, conn.id());
+            knowledgeSet.get().removeFile(path, conn.id());
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
-        resourceRegistrar.unregisterFile(ds.get(), path);
+        resourceRegistrar.unregisterFile(knowledgeSet.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
@@ -205,12 +205,12 @@ public class KgTools {
     @Tool(description = "List the files of a dataset")
     public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
         return registry.getDataset(conn.id(), dataset)
-                .map(ks -> {
+                .map(knowledgeSet -> {
                     var names = new java.util.ArrayList<String>();
-                    ks.files().stream()
+                    knowledgeSet.files().stream()
                             .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
                             .forEach(names::add);
-                    ks.remotes().stream().map(r -> r.uri().toString()).forEach(names::add);
+                    knowledgeSet.remotes().stream().map(r -> r.uri().toString()).forEach(names::add);
                     return names.stream().sorted()
                             .reduce((a, b) -> a + "\n" + b)
                             .orElse("(empty)");
@@ -222,14 +222,14 @@ public class KgTools {
     public String readFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
                            @ToolArg(description = "file in the dataset: relative path or http(s) URL") String file) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
-            return ks.get().remote(file)
+            return knowledgeSet.get().remote(file)
                     .map(r -> r.document().render())
                     .orElse("no such file: " + file);
         }
-        ks.get().sync();
+        knowledgeSet.get().sync();
         return store.load(resolveFile(file)).document().render();
     }
 
@@ -240,12 +240,12 @@ public class KgTools {
     public String sparql(McpConnection conn,
                          @ToolArg(description = "dataset name") String dataset,
                          @ToolArg(description = "SPARQL query or update") String query) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         try {
             UpdateFactory.create(query);
             try {
-                var outcome = ks.get().applyUpdate(query);
+                var outcome = knowledgeSet.get().applyUpdate(query);
                 return "ok: +" + outcome.added() + " / -" + outcome.removed() + " triples";
             } catch (dev.kg.store.FileConflictException e) {
                 return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -255,17 +255,17 @@ public class KgTools {
         } catch (QueryParseException notAnUpdate) {
             // not an update — fall through to query parsing
         }
-        Query q;
+        Query parsedQuery;
         try {
-            q = QueryFactory.create(query);
+            parsedQuery = QueryFactory.create(query);
         } catch (QueryParseException e) {
             return "query error: " + e.getMessage();
         }
-        try (QueryExecution qe = QueryExecutionFactory.create(q, ks.get().toDataset())) {
-            qe.getContext().set(ARQ.queryTimeout, QUERY_TIMEOUT_MS);
-            if (q.isSelectType()) return formatSelect(qe.execSelect());
-            if (q.isAskType()) return String.valueOf(qe.execAsk());
-            Model m = q.isConstructType() ? qe.execConstruct() : qe.execDescribe();
+        try (QueryExecution execution = QueryExecutionFactory.create(parsedQuery, knowledgeSet.get().toDataset())) {
+            execution.getContext().set(ARQ.queryTimeout, QUERY_TIMEOUT_MS);
+            if (parsedQuery.isSelectType()) return formatSelect(execution.execSelect());
+            if (parsedQuery.isAskType()) return String.valueOf(execution.execAsk());
+            Model m = parsedQuery.isConstructType() ? execution.execConstruct() : execution.execDescribe();
             var out = new ByteArrayOutputStream();
             RDFWriter.source(m).lang(Lang.TURTLE).output(out);
             return out.toString(StandardCharsets.UTF_8);
@@ -274,20 +274,20 @@ public class KgTools {
         }
     }
 
-    private String formatSelect(ResultSet rs) {
-        var sb = new StringBuilder();
-        var vars = rs.getResultVars();
-        sb.append(String.join(" | ", vars)).append('\n');
+    private String formatSelect(ResultSet results) {
+        var out = new StringBuilder();
+        var vars = results.getResultVars();
+        out.append(String.join(" | ", vars)).append('\n');
         var count = 0;
-        while (rs.hasNext() && count < RESULT_CAP) {
-            var row = rs.next();
+        while (results.hasNext() && count < RESULT_CAP) {
+            var row = results.next();
             var cells = new java.util.ArrayList<String>();
-            for (var v : vars) cells.add(String.valueOf(row.get(v)));
-            sb.append(String.join(" | ", cells)).append('\n');
+            for (var resultVar : vars) cells.add(String.valueOf(row.get(resultVar)));
+            out.append(String.join(" | ", cells)).append('\n');
             count++;
         }
-        if (rs.hasNext()) sb.append("... (truncated at ").append(RESULT_CAP).append(" rows)\n");
-        return sb.toString();
+        if (results.hasNext()) out.append("... (truncated at ").append(RESULT_CAP).append(" rows)\n");
+        return out.toString();
     }
 
     @Tool(description = "Add a triple to a file of a dataset")
@@ -297,12 +297,12 @@ public class KgTools {
                             @ToolArg(description = "subject term, e.g. ex:s or <https://...>") String subject,
                             @ToolArg(description = "predicate term") String predicate,
                             @ToolArg(description = "object term") String object) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
-        var ro = readOnlyIfUrl(file);
-        if (ro != null) return ro;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        var readOnly = readOnlyIfUrl(file);
+        if (readOnly != null) return readOnly;
         try {
-            ks.get().addTriple(resolveFile(file), subject, predicate, object);
+            knowledgeSet.get().addTriple(resolveFile(file), subject, predicate, object);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -316,12 +316,12 @@ public class KgTools {
                                @ToolArg(description = "subject term") String subject,
                                @ToolArg(description = "predicate term") String predicate,
                                @ToolArg(description = "object term") String object) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
-        var ro = readOnlyIfUrl(file);
-        if (ro != null) return ro;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        var readOnly = readOnlyIfUrl(file);
+        if (readOnly != null) return readOnly;
         try {
-            var removed = ks.get().removeTriple(resolveFile(file), subject, predicate, object);
+            var removed = knowledgeSet.get().removeTriple(resolveFile(file), subject, predicate, object);
             return removed ? "ok" : "not found";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -333,12 +333,12 @@ public class KgTools {
                               @ToolArg(description = "dataset name") String dataset,
                               @ToolArg(description = "file in the dataset") String file,
                               @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
-        var ro = readOnlyIfUrl(file);
-        if (ro != null) return ro;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        var readOnly = readOnlyIfUrl(file);
+        if (readOnly != null) return readOnly;
         try {
-            ks.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
+            knowledgeSet.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -350,12 +350,12 @@ public class KgTools {
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file in the dataset") String file,
                              @ToolArg(description = "comment text (without #)") String comment) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
-        var ro = readOnlyIfUrl(file);
-        if (ro != null) return ro;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+        var readOnly = readOnlyIfUrl(file);
+        if (readOnly != null) return readOnly;
         try {
-            ks.get().addComment(resolveFile(file), comment);
+            knowledgeSet.get().addComment(resolveFile(file), comment);
             return "ok";
         } catch (dev.kg.store.FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -366,16 +366,16 @@ public class KgTools {
     public String validateGraph(McpConnection conn,
                                 @ToolArg(description = "dataset name") String dataset,
                                 @ToolArg(description = "file in the dataset") String file) {
-        var ks = registry.getDataset(conn.id(), dataset);
-        if (ks.isEmpty()) return "no such dataset: " + dataset;
+        var knowledgeSet = registry.getDataset(conn.id(), dataset);
+        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         try {
             if (isUrl(file)) {
-                var doc = ks.get().remote(file)
+                var doc = knowledgeSet.get().remote(file)
                         .map(RemoteFile::document)
                         .orElseThrow(() -> new dev.kg.turtle.TurtleParseException("no such file: " + file));
                 return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
             }
-            ks.get().sync();
+            knowledgeSet.get().sync();
             var doc = store.load(resolveFile(file)).document();
             return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
         } catch (dev.kg.turtle.TurtleParseException e) {

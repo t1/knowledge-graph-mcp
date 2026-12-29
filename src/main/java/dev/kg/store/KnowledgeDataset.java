@@ -223,11 +223,11 @@ public class KnowledgeDataset {
         }
 
         var removedCount = 0;
-        for (var st : removed) {
+        for (var statement : removed) {
             for (var file : files) {
-                if (store.load(file).document().containsJenaStatement(st)) {
+                if (store.load(file).document().containsJenaStatement(statement)) {
                     withLockedFile(file, loaded -> {
-                        if (loaded.document().removeJenaStatement(st)) {
+                        if (loaded.document().removeJenaStatement(statement)) {
                             store.save(file, loaded);
                             lastSynced.put(normalize(file), store.state(file));
                         }
@@ -239,11 +239,11 @@ public class KnowledgeDataset {
         }
 
         var addedCount = 0;
-        for (var st : added) {
+        for (var statement : added) {
             Path target = null;
             for (var file : files) {
                 var fileModel = store.load(file).document().toJenaModel();
-                if (fileModel.contains(st.getSubject(), (Property) null, (RDFNode) null)) {
+                if (fileModel.contains(statement.getSubject(), (Property) null, (RDFNode) null)) {
                     target = file;
                     break;
                 }
@@ -251,7 +251,7 @@ public class KnowledgeDataset {
             if (target == null) target = files.getFirst();
             var file = target;
             withLockedFile(file, loaded -> {
-                loaded.document().addJenaStatement(st);
+                loaded.document().addJenaStatement(statement);
                 store.save(file, loaded);
                 lastSynced.put(normalize(file), store.state(file));
             });

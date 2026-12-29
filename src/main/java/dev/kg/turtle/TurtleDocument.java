@@ -58,15 +58,15 @@ public class TurtleDocument {
     }
 
     public String render() {
-        var sb = new StringBuilder();
+        var text = new StringBuilder();
         for (var item : items) {
-            sb.append(switch (item) {
+            text.append(switch (item) {
                 case Trivia trivia -> trivia.text();
                 case Directive directive -> directive.raw();
                 case Statement statement -> statement.raw();
             });
         }
-        return sb.toString();
+        return text.toString();
     }
 
     /** Appends a comment line at the end of the file. */
@@ -93,9 +93,9 @@ public class TurtleDocument {
         var pendingComments = new ArrayList<String>();
         var seenStatement = false;
         for (var item : items) {
-            if (item instanceof Statement st) {
+            if (item instanceof Statement statement) {
                 seenStatement = true;
-                blocks.add(new Block(List.copyOf(pendingComments), st));
+                blocks.add(new Block(List.copyOf(pendingComments), statement));
                 pendingComments.clear();
             } else if (item instanceof Trivia(String text)) {
                 if (!seenStatement) {
@@ -128,8 +128,8 @@ public class TurtleDocument {
      */
     public void addTriple(String subject, String predicate, String object) {
         for (var item : items) {
-            if (item instanceof Statement st && st.subject().raw().equals(subject)) {
-                st.addPredicateObjectRaw(predicate, object);
+            if (item instanceof Statement statement && statement.subject().raw().equals(subject)) {
+                statement.addPredicateObjectRaw(predicate, object);
                 return;
             }
         }
@@ -144,11 +144,11 @@ public class TurtleDocument {
 
     /** True if this document contains the given Jena triple (compared semantically, not by raw text). */
     public boolean containsJenaStatement(org.apache.jena.rdf.model.Statement target) {
-        for (var st : statements()) {
-            for (var po : st.predicateObjects()) {
-                for (var o : po.objects()) {
-                    if (JenaModels.sameResource(this, st.subject(), target.getSubject())
-                            && JenaModels.samePredicate(this, po.predicate(), target.getPredicate())
+        for (var statement : statements()) {
+            for (var predicateObject : statement.predicateObjects()) {
+                for (var o : predicateObject.objects()) {
+                    if (JenaModels.sameResource(this, statement.subject(), target.getSubject())
+                            && JenaModels.samePredicate(this, predicateObject.predicate(), target.getPredicate())
                             && JenaModels.sameNode(this, o, target.getObject())) return true;
                 }
             }
@@ -166,8 +166,8 @@ public class TurtleDocument {
                 ? "a" : JenaModels.toRawIri(this, t.getPredicate().getURI());
         var objRaw = JenaModels.toRawNode(this, t.getObject());
         for (var item : items) {
-            if (item instanceof Statement st && JenaModels.sameResource(this, st.subject(), t.getSubject())) {
-                st.addPredicateObjectRaw(predRaw, objRaw);
+            if (item instanceof Statement statement && JenaModels.sameResource(this, statement.subject(), t.getSubject())) {
+                statement.addPredicateObjectRaw(predRaw, objRaw);
                 return;
             }
         }
@@ -190,14 +190,14 @@ public class TurtleDocument {
      */
     public boolean removeJenaStatement(org.apache.jena.rdf.model.Statement target) {
         for (var i = 0; i < items.size(); i++) {
-            if (items.get(i) instanceof Statement st
-                    && JenaModels.sameResource(this, st.subject(), target.getSubject())) {
-                for (var po : st.predicateObjects()) {
-                    if (!JenaModels.samePredicate(this, po.predicate(), target.getPredicate())) continue;
-                    for (var o : po.objects()) {
+            if (items.get(i) instanceof Statement statement
+                    && JenaModels.sameResource(this, statement.subject(), target.getSubject())) {
+                for (var predicateObject : statement.predicateObjects()) {
+                    if (!JenaModels.samePredicate(this, predicateObject.predicate(), target.getPredicate())) continue;
+                    for (var o : predicateObject.objects()) {
                         if (JenaModels.sameNode(this, o, target.getObject())) {
-                            st.removeObjectTerm(o);
-                            if (st.isEmpty()) {
+                            statement.removeObjectTerm(o);
+                            if (statement.isEmpty()) {
                                 items.remove(i);
                                 if (i < items.size() && items.get(i) instanceof Trivia(String text) && text.isBlank()) {
                                     items.remove(i);
@@ -220,15 +220,15 @@ public class TurtleDocument {
      */
     public boolean removeTriple(String subject, String predicate, String object) {
         for (var i = 0; i < items.size(); i++) {
-            if (items.get(i) instanceof Statement st && st.subject().raw().equals(subject)) {
-                if (!st.hasPredicateObject(predicate, object)) continue;
-                if (st.predicateObjects().size() == 1) {
+            if (items.get(i) instanceof Statement statement && statement.subject().raw().equals(subject)) {
+                if (!statement.hasPredicateObject(predicate, object)) continue;
+                if (statement.predicateObjects().size() == 1) {
                     items.remove(i);
                     if (i < items.size() && items.get(i) instanceof Trivia(String text) && text.isBlank()) {
                         items.remove(i);
                     }
                 } else {
-                    st.removePredicateObject(predicate, object);
+                    statement.removePredicateObject(predicate, object);
                 }
                 return true;
             }

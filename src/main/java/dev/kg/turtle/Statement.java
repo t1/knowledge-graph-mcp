@@ -31,8 +31,8 @@ public final class Statement implements TurtleItem {
     /** Sorts predicate-objects: {@code a} first, then by given order, then alphabetically. */
     void sortPredicateObjects(List<String> order) {
         predicateObjects.sort(java.util.Comparator
-                .comparingInt((PredicateObject po) -> rank(po.predicate().raw(), order))
-                .thenComparing(po -> po.predicate().raw()));
+                .comparingInt((PredicateObject predicateObject) -> rank(predicateObject.predicate().raw(), order))
+                .thenComparing(predicateObject -> predicateObject.predicate().raw()));
         rebuildRaw();
     }
 
@@ -50,26 +50,26 @@ public final class Statement implements TurtleItem {
     }
 
     boolean hasPredicateObject(String predicate, String object) {
-        return predicateObjects.stream().anyMatch(po -> po.predicate().raw().equals(predicate)
-                && po.objects().size() == 1 && po.objects().getFirst().raw().equals(object));
+        return predicateObjects.stream().anyMatch(predicateObject -> predicateObject.predicate().raw().equals(predicate)
+                && predicateObject.objects().size() == 1 && predicateObject.objects().getFirst().raw().equals(object));
     }
 
     void removePredicateObject(String predicate, String object) {
-        predicateObjects.removeIf(po -> po.predicate().raw().equals(predicate)
-                && po.objects().size() == 1 && po.objects().getFirst().raw().equals(object));
+        predicateObjects.removeIf(predicateObject -> predicateObject.predicate().raw().equals(predicate)
+                && predicateObject.objects().size() == 1 && predicateObject.objects().getFirst().raw().equals(object));
         rebuildRaw();
     }
 
-    /** Removes a single object term from whichever predicate-object holds it; drops the po if it empties. */
+    /** Removes a single object term from whichever predicate-object holds it; drops the predicate-object if it empties. */
     void removeObjectTerm(Term object) {
         for (var i = 0; i < predicateObjects.size(); i++) {
-            var po = predicateObjects.get(i);
-            if (po.objects().contains(object)) {
-                var remaining = po.objects().stream().filter(o -> !o.equals(object)).toList();
+            var predicateObject = predicateObjects.get(i);
+            if (predicateObject.objects().contains(object)) {
+                var remaining = predicateObject.objects().stream().filter(o -> !o.equals(object)).toList();
                 if (remaining.isEmpty()) {
                     predicateObjects.remove(i);
                 } else {
-                    predicateObjects.set(i, new PredicateObject(po.predicate(), remaining));
+                    predicateObjects.set(i, new PredicateObject(predicateObject.predicate(), remaining));
                 }
                 rebuildRaw();
                 return;
@@ -83,17 +83,17 @@ public final class Statement implements TurtleItem {
 
     /** Rebuilds the raw text canonically: "subject p1 o1 ; p2 o2 , o3 ." */
     private void rebuildRaw() {
-        var sb = new StringBuilder(subject.raw());
+        var text = new StringBuilder(subject.raw());
         var first = true;
-        for (var po : predicateObjects) {
-            sb.append(first ? " " : " ; ").append(po.predicate().raw());
+        for (var predicateObject : predicateObjects) {
+            text.append(first ? " " : " ; ").append(predicateObject.predicate().raw());
             first = false;
-            sb.append(' ').append(po.objects().getFirst().raw());
-            for (var i = 1; i < po.objects().size(); i++) {
-                sb.append(" , ").append(po.objects().get(i).raw());
+            text.append(' ').append(predicateObject.objects().getFirst().raw());
+            for (var i = 1; i < predicateObject.objects().size(); i++) {
+                text.append(" , ").append(predicateObject.objects().get(i).raw());
             }
         }
-        sb.append(" .");
-        raw = sb.toString();
+        text.append(" .");
+        raw = text.toString();
     }
 }
