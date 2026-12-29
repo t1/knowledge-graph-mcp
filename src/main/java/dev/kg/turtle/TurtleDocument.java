@@ -2,7 +2,10 @@ package dev.kg.turtle;
 
 import org.apache.jena.rdf.model.Model;
 
+import static org.apache.jena.vocabulary.RDF.type;
+
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -110,7 +113,7 @@ public class TurtleDocument {
                 header.add(item);
             }
         }
-        blocks.sort(java.util.Comparator.comparing(b -> b.statement().subject().raw()));
+        blocks.sort(Comparator.comparing(b -> b.statement().subject().raw()));
         items.clear();
         items.addAll(header);
         for (var block : blocks) {
@@ -161,12 +164,12 @@ public class TurtleDocument {
      * via {@code ;} if present, otherwise appending a new statement block. Terms are
      * rendered raw using this document's prefixes where possible.
      */
-    public void addJenaStatement(org.apache.jena.rdf.model.Statement t) {
-        var predRaw = t.getPredicate().equals(org.apache.jena.vocabulary.RDF.type)
-                ? "a" : JenaModels.toRawIri(this, t.getPredicate().getURI());
-        var objRaw = JenaModels.toRawNode(this, t.getObject());
+    public void addJenaStatement(org.apache.jena.rdf.model.Statement jenaStatement) {
+        var predRaw = jenaStatement.getPredicate().equals(type)
+                ? "a" : JenaModels.toRawIri(this, jenaStatement.getPredicate().getURI());
+        var objRaw = JenaModels.toRawNode(this, jenaStatement.getObject());
         for (var item : items) {
-            if (item instanceof Statement statement && JenaModels.sameResource(this, statement.subject(), t.getSubject())) {
+            if (item instanceof Statement statement && JenaModels.sameResource(this, statement.subject(), jenaStatement.getSubject())) {
                 statement.addPredicateObjectRaw(predRaw, objRaw);
                 return;
             }
@@ -174,7 +177,7 @@ public class TurtleDocument {
         if (!items.isEmpty() && !(items.getLast() instanceof Trivia)) {
             items.add(new Trivia("\n"));
         }
-        var subjRaw = JenaModels.toRawNode(this, t.getSubject());
+        var subjRaw = JenaModels.toRawNode(this, jenaStatement.getSubject());
         var raw = subjRaw + " " + predRaw + " " + objRaw + " .";
         items.add(new Statement(new Term(subjRaw),
                 List.of(new PredicateObject(new Term(predRaw), List.of(new Term(objRaw)))), raw));

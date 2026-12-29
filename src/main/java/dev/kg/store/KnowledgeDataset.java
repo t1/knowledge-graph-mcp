@@ -11,9 +11,16 @@ import org.apache.jena.update.UpdateFactory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+import static java.nio.file.Files.exists;
 
 /**
  * A named working set of graph files, owned by one MCP session. Tracks per-file
@@ -25,15 +32,15 @@ public class KnowledgeDataset {
     private final String name;
     private final GraphFileStore store;
     private final List<Path> files;
-    private final List<RemoteFile> remotes = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<RemoteFile> remotes = new CopyOnWriteArrayList<>();
     private final Map<Path, FileState> lastSynced = new HashMap<>();
-    private java.util.function.Consumer<Path> changeListener = _ -> {};
+    private Consumer<Path> changeListener = _ -> {};
 
     public KnowledgeDataset(String name, GraphFileStore store, Path... files) {
         this.name = name;
         this.store = store;
-        this.files = new java.util.concurrent.CopyOnWriteArrayList<>(
-                java.util.Arrays.stream(files).map(this::normalize).toList());
+        this.files = new CopyOnWriteArrayList<>(
+                Arrays.stream(files).map(this::normalize).toList());
     }
 
     public String name() {
@@ -55,7 +62,7 @@ public class KnowledgeDataset {
     }
 
     /** Finds a remote file of this set by its URL. */
-    public java.util.Optional<RemoteFile> remote(String url) {
+    public Optional<RemoteFile> remote(String url) {
         return remotes.stream().filter(r -> r.uri().toString().equals(url)).findFirst();
     }
 
@@ -65,7 +72,7 @@ public class KnowledgeDataset {
     }
 
     /** Registers a listener fired whenever a file of this set changed (externally or by our own write). */
-    public void setChangeListener(java.util.function.Consumer<Path> listener) {
+    public void setChangeListener(Consumer<Path> listener) {
         this.changeListener = listener;
     }
 
@@ -73,7 +80,7 @@ public class KnowledgeDataset {
     public void sync() {
         for (var file : files) {
             var normalized = normalize(file);
-            if (!java.nio.file.Files.exists(normalized) && store.isMarkedDeleted(normalized)) {
+            if (!exists(normalized) && store.isMarkedDeleted(normalized)) {
                 files.remove(normalized);
                 lastSynced.remove(normalized);
                 changeListener.accept(normalized);
@@ -131,7 +138,7 @@ public class KnowledgeDataset {
      * @return true if the triple was present
      */
     public boolean removeTriple(Path file, String subject, String predicate, String object) {
-        var removed = new java.util.concurrent.atomic.AtomicBoolean();
+        var removed = new AtomicBoolean();
         withLockedFile(file, loaded -> {
             removed.set(loaded.document().removeTriple(subject, predicate, object));
             if (removed.get()) {
@@ -146,7 +153,7 @@ public class KnowledgeDataset {
      * Runs the action with the file's in-process and cross-process locks held and
      * freshness verified. Conflict-aborts if the file changed since the last sync.
      */
-    private void withLockedFile(Path file, java.util.function.Consumer<LoadedFile> action) {
+    private void withLockedFile(Path file, Consumer<LoadedFile> action) {
         var lock = store.lockFor(file);
         lock.lock();
         try (var sidecar = store.acquireSidecarLock(file)) {
@@ -164,7 +171,7 @@ public class KnowledgeDataset {
         }
     }
 
-    private java.nio.file.Path normalize(Path file) {
+    private Path normalize(Path file) {
         return file.toAbsolutePath().normalize();
     }
 
@@ -203,7 +210,7 @@ public class KnowledgeDataset {
         // syncing would silently absorb the external change and defeat the conflict check)
         for (var file : files) {
             var synced = lastSynced.get(normalize(file));
-            if (synced == null || !java.nio.file.Files.exists(normalize(file))
+            if (synced == null || !exists(normalize(file))
                     || store.hasChangedSince(file, synced)) {
                 throw new FileConflictException("file changed since last sync: " + file);
             }

@@ -1,6 +1,7 @@
 package dev.kg.turtle;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** A triples statement: keeps its full raw source text plus the parsed structure. */
@@ -30,7 +31,7 @@ public final class Statement implements TurtleItem {
 
     /** Sorts predicate-objects: {@code a} first, then by given order, then alphabetically. */
     void sortPredicateObjects(List<String> order) {
-        predicateObjects.sort(java.util.Comparator
+        predicateObjects.sort(Comparator
                 .comparingInt((PredicateObject predicateObject) -> rank(predicateObject.predicate().raw(), order))
                 .thenComparing(predicateObject -> predicateObject.predicate().raw()));
         rebuildRaw();

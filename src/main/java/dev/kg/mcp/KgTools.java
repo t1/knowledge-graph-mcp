@@ -1,7 +1,10 @@
 package dev.kg.mcp;
 
+import dev.kg.store.FileConflictException;
 import dev.kg.store.GraphFileStore;
+import dev.kg.store.RemoteFetchException;
 import dev.kg.store.RemoteFile;
+import dev.kg.turtle.TurtleParseException;
 import io.quarkiverse.mcp.server.McpConnection;
 import io.quarkiverse.mcp.server.Tool;
 import io.quarkiverse.mcp.server.ToolArg;
@@ -21,7 +24,12 @@ import org.apache.jena.update.UpdateFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+
+import static java.nio.file.Files.exists;
+import static java.nio.file.Files.writeString;
 
 /**
  * The MCP tool surface. Every tool takes the caller's {@link McpConnection} first and
@@ -65,11 +73,11 @@ public class KgTools {
      * Falls back to the data-root-relative path when neither exists, so error messages
      * name the file as the caller wrote it.
      */
-    private java.nio.file.Path resolveFile(String file) {
+    private Path resolveFile(String file) {
         var inRoot = store.root().resolve(file).toAbsolutePath().normalize();
-        if (java.nio.file.Files.exists(inRoot)) return inRoot;
-        var asGiven = java.nio.file.Path.of(file).toAbsolutePath().normalize();
-        if (java.nio.file.Files.exists(asGiven)) return asGiven;
+        if (exists(inRoot)) return inRoot;
+        var asGiven = Path.of(file).toAbsolutePath().normalize();
+        if (exists(asGiven)) return asGiven;
         return inRoot;
     }
 
@@ -82,11 +90,11 @@ public class KgTools {
     public String loadDataset(McpConnection conn,
                             @ToolArg(description = "name of the dataset") String name,
                             @ToolArg(description = "graph files in the dataset: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
-        var paths = new java.util.ArrayList<java.nio.file.Path>();
+        var paths = new ArrayList<Path>();
         for (var file : files) {
             if (isUrl(file)) continue;
             var path = resolveFile(file);
-            if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
+            if (!exists(path)) return "no such file: " + file;
             paths.add(path);
         }
         var dataset = registry.createDataset(conn.id(), name, store, paths);
@@ -94,7 +102,7 @@ public class KgTools {
             if (!isUrl(url)) continue;
             try {
                 dataset.addRemote(url);
-            } catch (dev.kg.store.RemoteFetchException e) {
+            } catch (RemoteFetchException e) {
                 registry.unloadDataset(conn.id(), name);
                 return "error: " + e.getMessage();
             }
@@ -103,7 +111,7 @@ public class KgTools {
         resourceRegistrar.register(conn, dataset);
         try {
             dataset.sync();
-        } catch (dev.kg.turtle.TurtleParseException e) {
+        } catch (TurtleParseException e) {
             registry.unloadDataset(conn.id(), name);
             return "invalid turtle in dataset '" + name + "': " + e.getMessage();
         }
@@ -130,14 +138,14 @@ public class KgTools {
         if (isUrl(file)) {
             try {
                 knowledgeSet.get().addRemote(file);
-            } catch (dev.kg.store.RemoteFetchException e) {
+            } catch (RemoteFetchException e) {
                 return "error: " + e.getMessage();
             }
             resourceRegistrar.notifyListChanged(conn);
             return "ok";
         }
         var path = resolveFile(file);
-        if (!java.nio.file.Files.exists(path)) return "no such file: " + file;
+        if (!exists(path)) return "no such file: " + file;
         knowledgeSet.get().loadFile(path);
         resourceRegistrar.registerFile(conn, knowledgeSet.get(), path);
         resourceRegistrar.notifyListChanged(conn);
@@ -170,9 +178,9 @@ public class KgTools {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var path = resolveFile(file);
-        if (java.nio.file.Files.exists(path)) return "already exists: " + file;
+        if (exists(path)) return "already exists: " + file;
         try {
-            java.nio.file.Files.writeString(path, "");
+            writeString(path, "");
             store.clearDeletedMarker(path);
         } catch (java.io.IOException e) {
             return "error: " + e.getMessage();
@@ -194,7 +202,7 @@ public class KgTools {
         var path = resolveFile(file);
         try {
             knowledgeSet.get().removeFile(path, conn.id());
-        } catch (dev.kg.store.FileConflictException e) {
+        } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
         resourceRegistrar.unregisterFile(knowledgeSet.get(), path);
@@ -206,7 +214,7 @@ public class KgTools {
     public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
         return registry.getDataset(conn.id(), dataset)
                 .map(knowledgeSet -> {
-                    var names = new java.util.ArrayList<String>();
+                    var names = new ArrayList<String>();
                     knowledgeSet.files().stream()
                             .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
                             .forEach(names::add);
@@ -247,7 +255,7 @@ public class KgTools {
             try {
                 var outcome = knowledgeSet.get().applyUpdate(query);
                 return "ok: +" + outcome.added() + " / -" + outcome.removed() + " triples";
-            } catch (dev.kg.store.FileConflictException e) {
+            } catch (FileConflictException e) {
                 return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
             } catch (Exception e) {
                 return "update error: " + e.getMessage();
@@ -281,7 +289,7 @@ public class KgTools {
         var count = 0;
         while (results.hasNext() && count < RESULT_CAP) {
             var row = results.next();
-            var cells = new java.util.ArrayList<String>();
+            var cells = new ArrayList<String>();
             for (var resultVar : vars) cells.add(String.valueOf(row.get(resultVar)));
             out.append(String.join(" | ", cells)).append('\n');
             count++;
@@ -304,7 +312,7 @@ public class KgTools {
         try {
             knowledgeSet.get().addTriple(resolveFile(file), subject, predicate, object);
             return "ok";
-        } catch (dev.kg.store.FileConflictException e) {
+        } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
@@ -323,7 +331,7 @@ public class KgTools {
         try {
             var removed = knowledgeSet.get().removeTriple(resolveFile(file), subject, predicate, object);
             return removed ? "ok" : "not found";
-        } catch (dev.kg.store.FileConflictException e) {
+        } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
@@ -340,7 +348,7 @@ public class KgTools {
         try {
             knowledgeSet.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
-        } catch (dev.kg.store.FileConflictException e) {
+        } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
@@ -357,7 +365,7 @@ public class KgTools {
         try {
             knowledgeSet.get().addComment(resolveFile(file), comment);
             return "ok";
-        } catch (dev.kg.store.FileConflictException e) {
+        } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
@@ -372,13 +380,13 @@ public class KgTools {
             if (isUrl(file)) {
                 var doc = knowledgeSet.get().remote(file)
                         .map(RemoteFile::document)
-                        .orElseThrow(() -> new dev.kg.turtle.TurtleParseException("no such file: " + file));
+                        .orElseThrow(() -> new TurtleParseException("no such file: " + file));
                 return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
             }
             knowledgeSet.get().sync();
             var doc = store.load(resolveFile(file)).document();
             return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
-        } catch (dev.kg.turtle.TurtleParseException e) {
+        } catch (TurtleParseException e) {
             return "invalid: " + e.getMessage();
         }
     }

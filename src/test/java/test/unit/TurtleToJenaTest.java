@@ -4,10 +4,13 @@ import dev.kg.turtle.TurtleDocument;
 
 import java.io.StringReader;
 
+import org.apache.jena.query.QueryExecutionFactory;
 import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.vocabulary.RDF;
 import org.junit.jupiter.api.Test;
 
+import static java.nio.file.Files.readString;
 import static org.assertj.core.api.BDDAssertions.then;
 
 class TurtleToJenaTest {
@@ -71,11 +74,11 @@ class TurtleToJenaTest {
     }
 
     @Test void shouldAnswerSparqlAgainstEmptyPrefixFile() throws Exception {
-        var text = java.nio.file.Files.readString(
+        var text = readString(
                 java.nio.file.Path.of("src/test/resources/turtle/empty-prefix.ttl"));
         var model = TurtleDocument.parse(text).toJenaModel();
 
-        var q = org.apache.jena.query.QueryExecutionFactory.create(
+        var q = QueryExecutionFactory.create(
                 "PREFIX : <https://shop.example.org/> SELECT ?name WHERE { :Shop :hasName ?name }",
                 model);
         try (var qe = q) {
@@ -176,7 +179,7 @@ class TurtleToJenaTest {
 
         var model = doc.toJenaModel();
 
-        var stmt = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null).next();
+        var stmt = model.listStatements(null, model.createProperty("https://ex/p"), (RDFNode) null).next();
         then(stmt.getObject().isAnon()).isTrue();
         then(model.contains(stmt.getObject().asResource(),
                 model.createProperty("https://ex/q"),
@@ -191,7 +194,7 @@ class TurtleToJenaTest {
 
         var model = doc.toJenaModel();
 
-        var head = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null)
+        var head = model.listStatements(null, model.createProperty("https://ex/p"), (RDFNode) null)
                 .next().getObject().asResource();
         var list = model.getList(head.asResource());
         then(list.size()).isEqualTo(3);
@@ -222,7 +225,7 @@ class TurtleToJenaTest {
         var model = doc.toJenaModel();
 
         then(model.size()).isEqualTo(2);
-        var stmts = model.listStatements(null, model.createProperty("https://ex/p"), (org.apache.jena.rdf.model.RDFNode) null).toList();
+        var stmts = model.listStatements(null, model.createProperty("https://ex/p"), (RDFNode) null).toList();
         then(stmts.getFirst().getObject().asLiteral().getDatatypeURI())
                 .isEqualTo("http://www.w3.org/2001/XMLSchema#boolean");
         then(stmts.getFirst().getObject().asLiteral().getBoolean()).isTrue();
@@ -248,13 +251,13 @@ class TurtleToJenaTest {
                 ex:s ex:i 42 ; ex:n -7 ; ex:d 3.14 ; ex:e 1e3 .
                 """), null, "TTL");
         then(model.isIsomorphicWith(jena)).isTrue();
-        then(model.listStatements(null, model.createProperty("https://ex/i"), (org.apache.jena.rdf.model.RDFNode) null)
+        then(model.listStatements(null, model.createProperty("https://ex/i"), (RDFNode) null)
                 .next().getObject().asLiteral().getDatatypeURI())
                 .isEqualTo("http://www.w3.org/2001/XMLSchema#integer");
-        then(model.listStatements(null, model.createProperty("https://ex/d"), (org.apache.jena.rdf.model.RDFNode) null)
+        then(model.listStatements(null, model.createProperty("https://ex/d"), (RDFNode) null)
                 .next().getObject().asLiteral().getDatatypeURI())
                 .isEqualTo("http://www.w3.org/2001/XMLSchema#decimal");
-        then(model.listStatements(null, model.createProperty("https://ex/e"), (org.apache.jena.rdf.model.RDFNode) null)
+        then(model.listStatements(null, model.createProperty("https://ex/e"), (RDFNode) null)
                 .next().getObject().asLiteral().getDatatypeURI())
                 .isEqualTo("http://www.w3.org/2001/XMLSchema#double");
     }
@@ -279,7 +282,7 @@ class TurtleToJenaTest {
                 ddd:Sales ddd:synchronous true .
                 """);
 
-        var q = org.apache.jena.query.QueryExecutionFactory.create(
+        var q = QueryExecutionFactory.create(
                 "PREFIX ddd: <https://ddd/> ASK { ?s ddd:synchronous true }",
                 doc.toJenaModel());
         try (var qe = q) {

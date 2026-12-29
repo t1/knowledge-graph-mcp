@@ -6,6 +6,7 @@ import dev.kg.store.KnowledgeDataset;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 /**
@@ -45,7 +46,7 @@ public class DatasetRegistry {
      */
     public Map<String, List<String>> sessionsAndDatasetsUsingFile(Path file) {
         var normalized = file.toAbsolutePath().normalize();
-        var result = new java.util.TreeMap<String, List<String>>();
+        var result = new TreeMap<String, List<String>>();
         for (var entry : bySession.entrySet()) {
             var sets = entry.getValue().values().stream()
                     .filter(set -> set.files().stream().anyMatch(f -> f.toAbsolutePath().normalize().equals(normalized)))

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.BDDAssertions.then;
 
@@ -374,7 +375,7 @@ class KgToolsTest {
     }
 
     @Test void shouldLoadDatasetWithPathOutsideDataRoot() throws Exception {
-        var outside = dir.getParent().resolve("outside-" + java.util.UUID.randomUUID() + ".ttl");
+        var outside = dir.getParent().resolve("outside-" + UUID.randomUUID() + ".ttl");
         Files.writeString(outside, """
                 @prefix ex: <https://ex/> .
                 ex:s ex:p ex:o .

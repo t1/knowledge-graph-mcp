@@ -1,6 +1,7 @@
 package dev.kg.store;
 
 import dev.kg.turtle.TurtleDocument;
+import dev.kg.turtle.TurtleParseException;
 
 import java.io.IOException;
 import java.net.URI;
@@ -28,7 +29,7 @@ public class UrlGraphLoader {
                 throw new RemoteFetchException("HTTP " + response.statusCode() + " for " + url);
             }
             return new RemoteFile(URI.create(url), TurtleDocument.parse(response.body()));
-        } catch (dev.kg.turtle.TurtleParseException e) {
+        } catch (TurtleParseException e) {
             throw new RemoteFetchException("invalid Turtle from " + url + ": " + e.getMessage(), e);
         } catch (IOException e) {
             throw new RemoteFetchException("cannot fetch " + url + ": " + e.getMessage(), e);
