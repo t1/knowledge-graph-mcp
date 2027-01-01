@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static java.nio.file.Files.exists;
 import static java.nio.file.Files.writeString;
@@ -58,8 +59,31 @@ public class KgTools {
         this(store, registry, _ -> {}, (_conn, _set) -> {});
     }
 
+    /**
+     * Runs a tool body, converting unexpected exceptions into a readable tool result
+     * (exception class + message, plus the stack trace when {@code KG_MCP_DEBUG=true})
+     * and appending them to the server log (when {@code KG_MCP_LOG_ENABLED=true}).
+     * Over stdio the client would otherwise only see a bare "Internal error", because
+     * the MCP framework logs tool exceptions to stderr, which the stdio transport discards.
+     */
+    private static String guard(String tool, Supplier<String> body) {
+        try {
+            return body.get();
+        } catch (Throwable t) {
+            KgErrorLog.log(tool, t);
+            var message = "error in " + tool + ": " + t.getClass().getName()
+                    + (t.getMessage() != null ? ": " + t.getMessage() : "");
+            if (KgErrorLog.debug()) message += "\n" + KgErrorLog.stackTrace(t);
+            return message;
+        }
+    }
+
     @Tool(description = "List the datasets loaded by this session")
     public String listDatasets(McpConnection conn) {
+        return guard("listDatasets", () -> listDatasets$impl(conn));
+    }
+
+    private String listDatasets$impl(McpConnection conn) {
         return String.join("\n", registry.listDatasets(conn.id()));
     }
 
@@ -90,6 +114,10 @@ public class KgTools {
     public String loadDataset(McpConnection conn,
                             @ToolArg(description = "name of the dataset") String name,
                             @ToolArg(description = "graph files in the dataset: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
+        return guard("loadDataset", () -> loadDataset$impl(conn, name, files));
+    }
+
+    private String loadDataset$impl(McpConnection conn, String name, List<String> files) {
         var paths = new ArrayList<Path>();
         for (var file : files) {
             if (isUrl(file)) continue;
@@ -121,6 +149,10 @@ public class KgTools {
     @Tool(description = "Unload a dataset from this session (files on disk are untouched)")
     public String unloadDataset(McpConnection conn,
                                @ToolArg(description = "dataset name") String dataset) {
+        return guard("unloadDataset", () -> unloadDataset$impl(conn, dataset));
+    }
+
+    private String unloadDataset$impl(McpConnection conn, String dataset) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         for (var file : knowledgeSet.get().files()) resourceRegistrar.unregisterFile(knowledgeSet.get(), file);
@@ -133,6 +165,10 @@ public class KgTools {
     public String loadFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
                            @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file) {
+        return guard("loadFile", () -> loadFile$impl(conn, dataset, file));
+    }
+
+    private String loadFile$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
@@ -156,6 +192,10 @@ public class KgTools {
     public String unloadFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote file") String file) {
+        return guard("unloadFile", () -> unloadFile$impl(conn, dataset, file));
+    }
+
+    private String unloadFile$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
@@ -175,6 +215,10 @@ public class KgTools {
     public String createFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root") String file) {
+        return guard("createFile", () -> createFile$impl(conn, dataset, file));
+    }
+
+    private String createFile$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var path = resolveFile(file);
@@ -195,6 +239,10 @@ public class KgTools {
     public String removeFile(McpConnection conn,
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file path relative to the data root") String file) {
+        return guard("removeFile", () -> removeFile$impl(conn, dataset, file));
+    }
+
+    private String removeFile$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var readOnly = readOnlyIfUrl(file);
@@ -212,6 +260,10 @@ public class KgTools {
 
     @Tool(description = "List the files of a dataset")
     public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
+        return guard("listFiles", () -> listFiles$impl(conn, dataset));
+    }
+
+    private String listFiles$impl(McpConnection conn, String dataset) {
         return registry.getDataset(conn.id(), dataset)
                 .map(knowledgeSet -> {
                     var names = new ArrayList<String>();
@@ -230,6 +282,10 @@ public class KgTools {
     public String readFile(McpConnection conn,
                            @ToolArg(description = "dataset name") String dataset,
                            @ToolArg(description = "file in the dataset: relative path or http(s) URL") String file) {
+        return guard("readFile", () -> readFile$impl(conn, dataset, file));
+    }
+
+    private String readFile$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         if (isUrl(file)) {
@@ -248,6 +304,10 @@ public class KgTools {
     public String sparql(McpConnection conn,
                          @ToolArg(description = "dataset name") String dataset,
                          @ToolArg(description = "SPARQL query or update") String query) {
+        return guard("sparql", () -> sparql$impl(conn, dataset, query));
+    }
+
+    private String sparql$impl(McpConnection conn, String dataset, String query) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         try {
@@ -305,6 +365,10 @@ public class KgTools {
                             @ToolArg(description = "subject term, e.g. ex:s or <https://...>") String subject,
                             @ToolArg(description = "predicate term") String predicate,
                             @ToolArg(description = "object term") String object) {
+        return guard("addTriple", () -> addTriple$impl(conn, dataset, file, subject, predicate, object));
+    }
+
+    private String addTriple$impl(McpConnection conn, String dataset, String file, String subject, String predicate, String object) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var readOnly = readOnlyIfUrl(file);
@@ -324,6 +388,10 @@ public class KgTools {
                                @ToolArg(description = "subject term") String subject,
                                @ToolArg(description = "predicate term") String predicate,
                                @ToolArg(description = "object term") String object) {
+        return guard("removeTriple", () -> removeTriple$impl(conn, dataset, file, subject, predicate, object));
+    }
+
+    private String removeTriple$impl(McpConnection conn, String dataset, String file, String subject, String predicate, String object) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var readOnly = readOnlyIfUrl(file);
@@ -341,6 +409,10 @@ public class KgTools {
                               @ToolArg(description = "dataset name") String dataset,
                               @ToolArg(description = "file in the dataset") String file,
                               @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
+        return guard("formatGraph", () -> formatGraph$impl(conn, dataset, file, predicateOrder));
+    }
+
+    private String formatGraph$impl(McpConnection conn, String dataset, String file, List<String> predicateOrder) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var readOnly = readOnlyIfUrl(file);
@@ -358,6 +430,10 @@ public class KgTools {
                              @ToolArg(description = "dataset name") String dataset,
                              @ToolArg(description = "file in the dataset") String file,
                              @ToolArg(description = "comment text (without #)") String comment) {
+        return guard("addComment", () -> addComment$impl(conn, dataset, file, comment));
+    }
+
+    private String addComment$impl(McpConnection conn, String dataset, String file, String comment) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         var readOnly = readOnlyIfUrl(file);
@@ -374,6 +450,10 @@ public class KgTools {
     public String validateGraph(McpConnection conn,
                                 @ToolArg(description = "dataset name") String dataset,
                                 @ToolArg(description = "file in the dataset") String file) {
+        return guard("validateGraph", () -> validateGraph$impl(conn, dataset, file));
+    }
+
+    private String validateGraph$impl(McpConnection conn, String dataset, String file) {
         var knowledgeSet = registry.getDataset(conn.id(), dataset);
         if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
         try {

@@ -62,6 +62,18 @@ clears the tombstone.
   URI and receive `notifications/resources/updated` when the file changes.
 - `notifications/resources/list_changed` is sent to a session when its sets gain files.
 
+## Error reporting
+
+The server runs over stdio, so its stderr — where the MCP framework logs tool
+exceptions — is discarded and an unhandled tool error would surface to the client as a
+bare `Internal error`. Instead, every tool wraps its body in a guard that returns the
+exception class + message as the tool result, e.g.
+`error in addComment: java.io.UncheckedIOException: ...`.
+
+- `KG_MCP_DEBUG=true` — also include the full stack trace in the tool result.
+- `KG_MCP_LOG_ENABLED=true` — additionally append server-side errors (with stack trace)
+  to `~/.knowledge-graph-mcp/server.log` (override the path with `KG_MCP_LOG_FILE`).
+
 ## Skill
 
 The server serves an Agent Skill describing how to use it, via the
