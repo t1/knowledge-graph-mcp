@@ -74,14 +74,56 @@ class GraphFileStoreTest {
         Files.writeString(file, "ex:s ex:p ex:o .\n");
         var store = new GraphFileStore(dir);
 
-        try (var first = store.acquireSidecarLock(file)) {
-            then(first).isNotNull();
-            // same JVM, second channel on the same file: distinct from a cross-process lock
+        try (var held = store.acquireSidecarLock(file)) {
+            then(held).isNotNull();
+            then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
             thenThrownBy(() -> store.acquireSidecarLock(file))
                     .isInstanceOf(FileConflictException.class)
                     .hasMessageContaining("already held in this process");
         }
-        then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
+        // released by deleting the sidecar — nothing left behind
+        then(Files.exists(dir.resolve("a.ttl.lock"))).isFalse();
+    }
+
+    @Test void shouldReportConflictWhenHeldByLiveProcess() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        var sleeper = new ProcessBuilder("sleep", "30").start();
+        try {
+            writeLockFile(dir.resolve("a.ttl.lock"), sleeper.pid());
+
+            then(store.acquireSidecarLock(file)).isNull();
+            // a foreign live lock is left untouched
+            then(Files.exists(dir.resolve("a.ttl.lock"))).isTrue();
+        } finally {
+            sleeper.destroyForcibly();
+        }
+    }
+
+    @Test void shouldRecoverStaleLockFromDeadProcess() throws Exception {
+        var file = dir.resolve("a.ttl");
+        Files.writeString(file, "ex:s ex:p ex:o .\n");
+        var store = new GraphFileStore(dir);
+        var shortLived = new ProcessBuilder("true").start();
+        shortLived.waitFor();
+        writeLockFile(dir.resolve("a.ttl.lock"), shortLived.pid());
+
+        try (var held = store.acquireSidecarLock(file)) {
+            then(held).isNotNull();
+            // the stale sidecar was replaced by one naming this process
+            then(Files.readString(dir.resolve("a.ttl.lock")))
+                    .contains("pid=" + ProcessHandle.current().pid());
+        }
+        then(Files.exists(dir.resolve("a.ttl.lock"))).isFalse();
+    }
+
+    private static void writeLockFile(Path lockFile, long pid) throws Exception {
+        var start = ProcessHandle.of(pid).flatMap(p -> p.info().startInstant())
+                .map(java.time.Instant::toEpochMilli).orElse(null);
+        var host = java.net.InetAddress.getLocalHost().getHostName();
+        Files.writeString(lockFile,
+                "pid=" + pid + "\nhost=" + host + "\nstart=" + (start == null ? "unknown" : start) + "\n");
     }
 
     @Test void shouldDeleteWithTombstone() throws Exception {
