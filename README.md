@@ -5,15 +5,17 @@ graphs stored as human-editable Turtle files.
 
 ## Concepts
 
-- **Graph file** — a `*.ttl` file under the data root (`kg.data.root`, default `data/`).
+- **Graph file** — a `*.ttl` file; relative paths resolve against the data root (`kg.data.root`, default: the server's working directory `.`) — you decide where files live.
   Files are parsed into a rich tree that preserves comments, whitespace and ordering;
   they are never re-serialized from a semantic model. The parser supports the full
   Turtle term syntax: IRIs, prefixed names, plain/`@lang`/^^typed literals
   (single-, double- and triple-quoted), boolean and numeric literals
   (`true`/`false`, `42`, `3.14`, `1e3`), blank nodes (`[]` and `[ p o ]`), and
   collections (`( ... )`).
-- **Set** — a named working collection of graph files, owned by one MCP session.
-  Sessions cannot see or access each other's sets.
+- **Knowledge graph (kg)** — a named working collection of graph files loaded into
+  memory, owned by one MCP session. Sessions cannot see or access each other's kgs.
+  (Internally a kg wraps a Jena `Dataset`, but that term is only used at the Jena
+  boundary — the MCP surface speaks "kg" throughout.)
 - **Remote file** — a graph loaded from an `http(s)://` URL (e.g. the TTL files at
   <https://w3id.org/ddd-knowledge-graph/>). Fetched once at load time via `HttpClient`
   and kept as a read-only snapshot: it participates in `readFile`/`listFiles`/`sparql`/
@@ -26,15 +28,16 @@ graphs stored as human-editable Turtle files.
 
 | Tool | Description |
 |---|---|
-| `listDatasets` | list this session's datasets |
-| `loadDataset` | load a dataset from existing files (paths relative to the data root; absolute and `../`-style paths also work; missing files are reported as `no such file: ...`), or http(s) URLs for read-only remote files |
-| `unloadDataset` | unload a dataset from this session (files on disk untouched) |
-| `listFiles` | list files of a dataset (local paths and remote URLs) |
-| `loadFile` / `unloadFile` | add an existing file or remote URL to / remove it from a dataset (disk/remote untouched) |
-| `createFile` | create a new empty Turtle file in the data root and load it |
+| `listKgs` | list this session's knowledge graphs |
+| `loadKg` | load a kg from existing files (paths relative to the data root; absolute and `../`-style paths also work; missing files are reported as `no such file: ...`), or http(s) URLs for read-only remote files |
+| `unloadKg` | unload a kg from this session (files on disk untouched) |
+| `loadManifest` / `saveManifest` | load all kgs from / save this session's kgs to a `knowledge-graph.yaml` manifest (`knowledge-graphs.<name>.files: [...]`; default: `knowledge-graph.yaml` in the working directory; must never be a `.ttl` file) |
+| `listFiles` | list files of a kg (local paths and remote URLs) |
+| `loadFile` / `unloadFile` | add an existing file or remote URL to / remove it from a kg (disk/remote untouched) |
+| `createFile` | create a new empty Turtle file (relative to the data root) and load it |
 | `removeFile` | delete a file from disk (writes a `<file>.deleted` tombstone) and unload it |
 | `readFile` | read a raw Turtle file by relative path or remote URL (comments/formatting visible) |
-| `sparql` | SPARQL query or UPDATE against a dataset, 10s timeout, 1000-row cap; UPDATEs preserve comments/formatting via the tree mutations |
+| `sparql` | SPARQL query or UPDATE against a kg, 10s timeout, 1000-row cap; UPDATEs preserve comments/formatting via the tree mutations |
 | `addTriple` | add a triple; merges into the subject's block via `;` if present, else appends |
 | `removeTriple` | remove a triple; drops the block if it becomes empty |
 | `formatGraph` | canonicalize a file: sort statement blocks by subject, order predicates (`a` first, then optional `predicateOrder` arg, then alphabetically), normalize whitespace, keep directives and comments |
@@ -43,24 +46,49 @@ graphs stored as human-editable Turtle files.
 
 Deletion uses a **tombstone**: `removeFile` writes `<file>.deleted` before removing the
 `.ttl`, so other sessions can tell "intentionally deleted" apart from "missing" — on
-their next sync a tombstoned file is dropped from their datasets. Recreating the file
+their next sync a tombstoned file is dropped from their kgs. Recreating the file
 clears the tombstone.
+
+## Manifests
+
+A project can list the kgs to load in `knowledge-graph.yaml` (in the server's working
+directory by default):
+
+```yaml
+knowledge-graphs:
+  domain:
+    files:
+      - ontology.ttl
+      - ../shared/vocab.ttl        # external files are loaded in place, never copied in
+      - https://w3id.org/ddd-knowledge-graph/
+```
+
+`loadManifest` turns each entry into a loaded kg — file paths in the manifest are
+resolved **relative to the manifest's own location** (absolute paths, `../` and
+`http(s)://` URLs also work); an already-loaded kg is an error
+for that entry — `unloadKg` first to reload — while the other entries still load;
+`saveManifest` writes the session's current kgs back in the same format, with paths
+relativized against the manifest's directory. Each kg
+entry is a mapping with a `files` list, so further
+per-kg details can be added later without a format change. The manifest itself must
+never be a `.ttl` file. The codec (`dev.kg.manifest.KgManifestCodec`) is strict about
+the nested shape and rejects the old bare-list style.
 
 ## Concurrency & change detection
 
 - Sidecar `<file>.lock` files give cross-process mutual exclusion; an in-process lock
   covers threads.
 - Every access checks the file state (**mtime + size**): reads reload silently (never
-  stale); mutations **conflict-abort** if the file changed since the set last synced —
+  stale); mutations **conflict-abort** if the file changed since the kg last synced —
   re-read and retry.
 - Another session's write is picked up on your next read (self-heal, plus
   `notifications/resources/updated` if you subscribed); a mutation against a stale
   file always conflicts first, so you can never clobber someone else's change.
 - Files are exposed as MCP resources: concrete entries in `resources/list`
-  (`kg://set/<set>/<file>` per set file, visible only to the owning session) plus the
-  `kg://set/{set}/file/{file}` template for reads. Clients `resources/subscribe` to a
+  (`kg://<kg>/file/<file>` per kg file, visible only to the owning session) plus the
+  `kg://{kg}/file/{file}` template for reads. Clients `resources/subscribe` to a
   URI and receive `notifications/resources/updated` when the file changes.
-- `notifications/resources/list_changed` is sent to a session when its sets gain files.
+- `notifications/resources/list_changed` is sent to a session when its kgs gain files.
 
 ## Error reporting
 
@@ -147,13 +175,14 @@ Alternatively, keep it project-scoped in `.pi/mcp.json` (this project's setup):
 
 Project-level `.pi/mcp.json` requires the project to be trusted (saved in
 `~/.pi/agent/trust.json`). Verify with `pi mcp list` — it should show
-`knowledge-graph: connected, 15 tools`.
+`knowledge-graph: connected, 17 tools`.
 
 ## Stack
 
 - Quarkus 4.0.2, JDK 25
 - `io.quarkiverse.mcp:quarkus-mcp-server-stdio` 3.0.0.Beta1 (stdio transport; SSE/HTTP planned)
 - Apache Jena 6.4.0 (`jena-arq`) for SPARQL
+- snakeyaml (Quarkus BOM managed) for `knowledge-graph.yaml` manifests
 
 Guides: [Quarkus MCP server guide](https://docs.quarkiverse.io/quarkus-mcp-server/dev/index.html),
 [Quarkus getting started](https://quarkus.io/guides/getting-started),

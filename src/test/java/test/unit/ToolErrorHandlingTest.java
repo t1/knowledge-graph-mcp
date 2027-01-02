@@ -1,6 +1,6 @@
 package test.unit;
 
-import dev.kg.mcp.DatasetRegistry;
+import dev.kg.mcp.KgRegistry;
 import dev.kg.mcp.KgTools;
 import dev.kg.store.GraphFileStore;
 import io.quarkiverse.mcp.server.InitialRequest;
@@ -41,15 +41,15 @@ class ToolErrorHandlingTest {
     }
 
     private KgTools tools() {
-        return new KgTools(new GraphFileStore(dir), new DatasetRegistry());
+        return new KgTools(new GraphFileStore(dir), new KgRegistry());
     }
 
-    /** Loads a dataset with one file, then deletes the file behind the dataset's back. */
+    /** Loads a kg with one file, then deletes the file behind the kg's back. */
     private KgTools toolsWithVanishedFile() throws Exception {
         var file = dir.resolve("a.ttl");
         Files.writeString(file, "@prefix ex: <https://ex/> .\nex:s ex:p ex:o .\n");
         var tools = tools();
-        tools.loadDataset(new FakeConnection("s1"), "work", List.of("a.ttl"));
+        tools.loadKg(new FakeConnection("s1"), "work", List.of("a.ttl"));
         Files.delete(file); // no tombstone: the next sync/load hits a raw IOException
         return tools;
     }

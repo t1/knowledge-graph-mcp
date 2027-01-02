@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import static java.nio.file.Files.createDirectories;
 import static java.nio.file.Files.writeString;
 import static org.assertj.core.api.BDDAssertions.then;
 
@@ -20,7 +19,7 @@ class ToolErrorE2EIT {
 
     @Test
     void toolFailuresAreDescriptiveNotBareInternalError(@TempDir Path workDir) throws Exception {
-        var data = createDirectories(workDir.resolve("data"));
+        var data = workDir;
         writeString(data.resolve("people.ttl"), """
                 @prefix p: <https://example.org/people/> .
                 p:alice a p:Person .
@@ -30,16 +29,16 @@ class ToolErrorE2EIT {
                 .setWorkingDirectory(workDir)
                 .build().connect()) {
             client.when()
-                    .toolsCall("loadDataset",
+                    .toolsCall("loadKg",
                             Map.of("name", "ds", "files", List.of("people.ttl")),
                             r -> then(r.isError()).isFalse())
                     .thenAssertResults();
 
             // the reported repro: addComment / removeFile used to fail with a bare "Internal error"
             var calls = List.<Map.Entry<String, Map<String, Object>>>of(
-                    Map.entry("createFile", Map.of("dataset", "ds", "file", "new.ttl")),
-                    Map.entry("addComment", Map.of("dataset", "ds", "file", "new.ttl", "comment", "a note")),
-                    Map.entry("removeFile", Map.of("dataset", "ds", "file", "new.ttl")));
+                    Map.entry("createFile", Map.of("kg", "ds", "file", "new.ttl")),
+                    Map.entry("addComment", Map.of("kg", "ds", "file", "new.ttl", "comment", "a note")),
+                    Map.entry("removeFile", Map.of("kg", "ds", "file", "new.ttl")));
             for (var call : calls) {
                 client.when()
                         .toolsCall(call.getKey(), call.getValue(), r -> {

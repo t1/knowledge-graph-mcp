@@ -9,16 +9,16 @@ import jakarta.inject.Inject;
 
 /**
  * Hides resources of foreign sessions from resources/list: a kg:// URI is listed
- * only for connections whose session owns that set and file.
+ * only for connections whose session owns that kg and file.
  */
 @ApplicationScoped
 public class KgResourceFilter implements ResourceFilter {
 
-    private final DatasetRegistry registry;
+    private final KgRegistry registry;
     private final GraphFileStore store;
 
     @Inject
-    public KgResourceFilter(DatasetRegistry registry, GraphFileStore store) {
+    public KgResourceFilter(KgRegistry registry, GraphFileStore store) {
         this.registry = registry;
         this.store = store;
     }

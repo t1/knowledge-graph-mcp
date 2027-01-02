@@ -23,11 +23,12 @@ import java.util.function.Consumer;
 import static java.nio.file.Files.exists;
 
 /**
- * A named working set of graph files, owned by one MCP session. Tracks per-file
+ * A named knowledge graph (kg): a working collection of graph files loaded into
+ * memory, owned by one MCP session. Tracks per-file
  * freshness ({@code lastSyncedMtime}); mutations conflict-abort when a file changed
- * on disk since the set last synced it. Reads always use the freshest shared tree.
+ * on disk since the kg last synced it. Reads always use the freshest shared tree.
  */
-public class KnowledgeDataset {
+public class KnowledgeGraph {
 
     private final String name;
     private final GraphFileStore store;
@@ -36,7 +37,7 @@ public class KnowledgeDataset {
     private final Map<Path, FileState> lastSynced = new HashMap<>();
     private Consumer<Path> changeListener = _ -> {};
 
-    public KnowledgeDataset(String name, GraphFileStore store, Path... files) {
+    public KnowledgeGraph(String name, GraphFileStore store, Path... files) {
         this.name = name;
         this.store = store;
         this.files = new CopyOnWriteArrayList<>(
@@ -51,32 +52,32 @@ public class KnowledgeDataset {
         return files;
     }
 
-    /** Remote (URL) files of this set. Read-only snapshots fetched at load time. */
+    /** Remote (URL) files of this kg. Read-only snapshots fetched at load time. */
     public List<RemoteFile> remotes() {
         return remotes;
     }
 
-    /** Fetches a remote Turtle file from a URL and adds it to this set (read-only). */
+    /** Fetches a remote Turtle file from a URL and adds it to this kg (read-only). */
     public void addRemote(String url) {
         remotes.add(store.loadUrl(url));
     }
 
-    /** Finds a remote file of this set by its URL. */
+    /** Finds a remote file of this kg by its URL. */
     public Optional<RemoteFile> remote(String url) {
         return remotes.stream().filter(r -> r.uri().toString().equals(url)).findFirst();
     }
 
-    /** Removes a remote file from this set (the remote resource is untouched). */
+    /** Removes a remote file from this kg (the remote resource is untouched). */
     public void unloadRemote(String url) {
         remotes.removeIf(r -> r.uri().toString().equals(url));
     }
 
-    /** Registers a listener fired whenever a file of this set changed (externally or by our own write). */
+    /** Registers a listener fired whenever a file of this kg changed (externally or by our own write). */
     public void setChangeListener(Consumer<Path> listener) {
         this.changeListener = listener;
     }
 
-    /** Reloads files whose state (mtime+size) changed and marks the dataset synced up to now. */
+    /** Reloads files whose state (mtime+size) changed and marks the kg synced up to now. */
     public void sync() {
         for (var file : files) {
             var normalized = normalize(file);
@@ -95,14 +96,14 @@ public class KnowledgeDataset {
         }
     }
 
-    /** Adds an existing file to this dataset, marked synced at its current state. */
+    /** Adds an existing file to this kg, marked synced at its current state. */
     public void loadFile(Path file) {
         var normalized = normalize(file);
         if (!files.contains(normalized)) files.add(normalized);
         lastSynced.put(normalized, store.state(file));
     }
 
-    /** Removes a file from this dataset without touching it on disk. */
+    /** Removes a file from this kg without touching it on disk. */
     public void unloadFile(Path file) {
         var normalized = normalize(file);
         files.remove(normalized);
@@ -110,8 +111,8 @@ public class KnowledgeDataset {
     }
 
     /**
-     * Deletes a file from disk (with tombstone) and unloads it from this dataset.
-     * Conflict-aborts if the file changed on disk since this dataset last synced it.
+     * Deletes a file from disk (with tombstone) and unloads it from this kg.
+     * Conflict-aborts if the file changed on disk since this kg last synced it.
      */
     public void removeFile(Path file, String actor) {
         withLockedFile(file, loaded -> {
@@ -121,8 +122,8 @@ public class KnowledgeDataset {
     }
 
     /**
-     * Adds a triple to a file in this set. Conflict-aborts if the file changed on
-     * disk since this set last synced it.
+     * Adds a triple to a file in this kg. Conflict-aborts if the file changed on
+     * disk since this kg last synced it.
      */
     public void addTriple(Path file, String subject, String predicate, String object) {
         withLockedFile(file, loaded -> {
@@ -133,7 +134,7 @@ public class KnowledgeDataset {
     }
 
     /**
-     * Removes a triple from a file in this set.
+     * Removes a triple from a file in this kg.
      *
      * @return true if the triple was present
      */
@@ -198,12 +199,12 @@ public class KnowledgeDataset {
     }
 
     /**
-     * Applies a SPARQL UPDATE to the dataset. The update runs against the union Jena
+     * Applies a SPARQL UPDATE to the kg. The update runs against the union Jena
      * model; the before/after diff is then replayed through the trivia-preserving tree
      * mutations, so comments, whitespace and ordering survive. Removals are applied to
      * the file that contains the triple; additions go to the file that already holds the
-     * subject, or to the first file of the set. Conflict-aborts (before changing
-     * anything) if any file changed on disk since this set last synced it.
+     * subject, or to the first file of the kg. Conflict-aborts (before changing
+     * anything) if any file changed on disk since this kg last synced it.
      */
     public UpdateOutcome applyUpdate(String updateQuery) {
         // conflict-abort up front if any file changed since last sync (do NOT sync first —
@@ -226,7 +227,7 @@ public class KnowledgeDataset {
         var removed = before.difference(model).listStatements().toList();
 
         if (!added.isEmpty() && files.isEmpty()) {
-            throw new IllegalStateException("cannot add triples: dataset has no files");
+            throw new IllegalStateException("cannot add triples: kg has no files");
         }
 
         var removedCount = 0;
@@ -267,7 +268,7 @@ public class KnowledgeDataset {
         return new UpdateOutcome(addedCount, removedCount);
     }
 
-    /** The set's data as a Jena dataset: union of all files in the default graph. */
+    /** The kg's data as a Jena {@code Dataset} — the only place that term is used: union of all files in the default graph. */
     public Dataset toDataset() {
         sync();
         var dataset = DatasetFactory.create();

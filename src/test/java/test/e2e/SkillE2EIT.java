@@ -15,7 +15,6 @@ import java.util.Map;
 
 import static io.quarkiverse.mcp.server.JsonRpcErrorCodes.MISSING_REQUIRED_CLIENT_CAPABILITY;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static java.nio.file.Files.createDirectories;
 import static java.nio.file.Files.writeString;
 import static org.assertj.core.api.BDDAssertions.then;
 
@@ -82,7 +81,7 @@ class SkillE2EIT {
 
     @Test
     void skillWorkflowAddsValueOverMcp(@TempDir Path workDir) throws Exception {
-        var data = createDirectories(workDir.resolve("data"));
+        var data = workDir;
         writeString(data.resolve("people.ttl"), """
                 @prefix p: <https://example.org/people/> .
                 p:alice a p:Person .
@@ -94,26 +93,26 @@ class SkillE2EIT {
                 .build().connect()) {
             // the workflow the skill prescribes: load -> query -> update -> validate
             client.when()
-                    .toolsCall("loadDataset",
+                    .toolsCall("loadKg",
                             Map.of("name", "ds", "files", List.of("people.ttl")),
                             r -> then(r.isError()).isFalse())
                     .thenAssertResults();
 
             client.when()
                     .toolsCall("sparql",
-                            Map.of("dataset", "ds", "query", "SELECT ?s WHERE { ?s a <https://example.org/people/Person> }"),
+                            Map.of("kg", "ds", "query", "SELECT ?s WHERE { ?s a <https://example.org/people/Person> }"),
                             r -> then(r.firstContent().toString()).contains("alice"))
                     .thenAssertResults();
 
             client.when()
                     .toolsCall("sparql",
-                            Map.of("dataset", "ds", "query",
+                            Map.of("kg", "ds", "query",
                                     "INSERT { <https://example.org/alice> <https://example.org/name> \"Alice\" } WHERE { }"),
                             r -> then(r.firstContent().toString()).contains("+1"))
                     .thenAssertResults();
 
             client.when()
-                    .toolsCall("validateGraph", Map.of("dataset", "ds", "file", "people.ttl"),
+                    .toolsCall("validateGraph", Map.of("kg", "ds", "file", "people.ttl"),
                             r -> then(r.isError()).isFalse())
                     .thenAssertResults();
         }

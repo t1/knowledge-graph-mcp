@@ -1,6 +1,9 @@
 package dev.kg.mcp;
 
 import dev.kg.store.FileConflictException;
+import dev.kg.manifest.KgManifest;
+import dev.kg.manifest.KgManifestCodec;
+import dev.kg.manifest.KgManifestException;
 import dev.kg.store.GraphFileStore;
 import dev.kg.store.RemoteFetchException;
 import dev.kg.store.RemoteFile;
@@ -27,25 +30,28 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 import static java.nio.file.Files.exists;
+import static java.nio.file.Files.readString;
 import static java.nio.file.Files.writeString;
 
 /**
  * The MCP tool surface. Every tool takes the caller's {@link McpConnection} first and
- * resolves sets only within that session's registry entry — foreign sets are invisible.
+ * resolves kgs only within that session's registry entry — foreign kgs are invisible.
  */
 @ApplicationScoped
 public class KgTools {
 
     private final GraphFileStore store;
-    private final DatasetRegistry registry;
+    private final KgRegistry registry;
     private final ChangeSink changeSink;
     private final ResourceRegistrar resourceRegistrar;
 
     @Inject
-    public KgTools(GraphFileStore store, DatasetRegistry registry, ChangeSink changeSink,
+    public KgTools(GraphFileStore store, KgRegistry registry, ChangeSink changeSink,
                    ResourceRegistrar resourceRegistrar) {
         this.store = store;
         this.registry = registry;
@@ -55,7 +61,7 @@ public class KgTools {
 
     /** Test-friendly constructor without change push or resource registration. */
     @SuppressWarnings("unused")
-    public KgTools(GraphFileStore store, DatasetRegistry registry) {
+    public KgTools(GraphFileStore store, KgRegistry registry) {
         this(store, registry, _ -> {}, (_conn, _set) -> {});
     }
 
@@ -78,13 +84,13 @@ public class KgTools {
         }
     }
 
-    @Tool(description = "List the datasets loaded by this session")
-    public String listDatasets(McpConnection conn) {
-        return guard("listDatasets", () -> listDatasets$impl(conn));
+    @Tool(description = "List the knowledge graphs (kgs) loaded by this session")
+    public String listKgs(McpConnection conn) {
+        return guard("listKgs", () -> listKgs$impl(conn));
     }
 
-    private String listDatasets$impl(McpConnection conn) {
-        return String.join("\n", registry.listDatasets(conn.id()));
+    private String listKgs$impl(McpConnection conn) {
+        return String.join("\n", registry.listKgs(conn.id()));
     }
 
     static boolean isUrl(String file) {
@@ -98,11 +104,21 @@ public class KgTools {
      * name the file as the caller wrote it.
      */
     private Path resolveFile(String file) {
-        var inRoot = store.root().resolve(file).toAbsolutePath().normalize();
-        if (exists(inRoot)) return inRoot;
+        return resolveFile(file, store.root());
+    }
+
+    /**
+     * Resolves a file argument against the given base first, then as
+     * given (absolute or working-directory-relative, e.g. {@code ../other/file.ttl}).
+     * Falls back to the base-relative path when neither exists, so error messages
+     * name the file as the caller wrote it.
+     */
+    private Path resolveFile(String file, Path base) {
+        var inBase = base.resolve(file).toAbsolutePath().normalize();
+        if (exists(inBase)) return inBase;
         var asGiven = Path.of(file).toAbsolutePath().normalize();
         if (exists(asGiven)) return asGiven;
-        return inRoot;
+        return inBase;
     }
 
     /** Remote files are read-only; returns the rejection message for a URL, null otherwise. */
@@ -110,70 +126,164 @@ public class KgTools {
         return isUrl(file) ? "read-only: cannot modify remote file " + file : null;
     }
 
-    @Tool(description = "Create (load) a new dataset from graph files (paths relative to the data root, or http(s) URLs for read-only remote files)")
-    public String loadDataset(McpConnection conn,
-                            @ToolArg(description = "name of the dataset") String name,
-                            @ToolArg(description = "graph files in the dataset: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
-        return guard("loadDataset", () -> loadDataset$impl(conn, name, files));
+    @Tool(description = "Create (load) a new kg from graph files (paths relative to the data root, or http(s) URLs for read-only remote files)")
+    public String loadKg(McpConnection conn,
+                            @ToolArg(description = "name of the kg") String name,
+                            @ToolArg(description = "graph files in the kg: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
+        return guard("loadKg", () -> loadKg$impl(conn, name, files));
     }
 
-    private String loadDataset$impl(McpConnection conn, String name, List<String> files) {
+    private String loadKg$impl(McpConnection conn, String name, List<String> files) {
+        return loadKg$impl(conn, name, files, store.root());
+    }
+
+    private String loadKg$impl(McpConnection conn, String name, List<String> files, Path base) {
         var paths = new ArrayList<Path>();
         for (var file : files) {
             if (isUrl(file)) continue;
-            var path = resolveFile(file);
+            var path = resolveFile(file, base);
             if (!exists(path)) return "no such file: " + file;
             paths.add(path);
         }
-        var dataset = registry.createDataset(conn.id(), name, store, paths);
+        var kg = registry.createKg(conn.id(), name, store, paths);
         for (var url : files) {
             if (!isUrl(url)) continue;
             try {
-                dataset.addRemote(url);
+                kg.addRemote(url);
             } catch (RemoteFetchException e) {
-                registry.unloadDataset(conn.id(), name);
+                registry.unloadKg(conn.id(), name);
                 return "error: " + e.getMessage();
             }
         }
-        dataset.setChangeListener(changeSink::fileChanged);
-        resourceRegistrar.register(conn, dataset);
+        kg.setChangeListener(changeSink::fileChanged);
+        resourceRegistrar.register(conn, kg);
         try {
-            dataset.sync();
+            kg.sync();
         } catch (TurtleParseException e) {
-            registry.unloadDataset(conn.id(), name);
-            return "invalid turtle in dataset '" + name + "': " + e.getMessage();
+            registry.unloadKg(conn.id(), name);
+            return "invalid turtle in kg '" + name + "': " + e.getMessage();
         }
-        return "loaded dataset '" + name + "' with " + files.size() + " file(s)";
+        return "loaded kg '" + name + "' with " + files.size() + " file(s)";
     }
 
-    @Tool(description = "Unload a dataset from this session (files on disk are untouched)")
-    public String unloadDataset(McpConnection conn,
-                               @ToolArg(description = "dataset name") String dataset) {
-        return guard("unloadDataset", () -> unloadDataset$impl(conn, dataset));
+    @Tool(description = "Unload a kg from this session (files on disk are untouched)")
+    public String unloadKg(McpConnection conn,
+                               @ToolArg(description = "kg name") String kg) {
+        return guard("unloadKg", () -> unloadKg$impl(conn, kg));
     }
 
-    private String unloadDataset$impl(McpConnection conn, String dataset) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
-        for (var file : knowledgeSet.get().files()) resourceRegistrar.unregisterFile(knowledgeSet.get(), file);
-        registry.unloadDataset(conn.id(), dataset);
+    private String unloadKg$impl(McpConnection conn, String kg) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
+        for (var file : graph.get().files()) resourceRegistrar.unregisterFile(graph.get(), file);
+        registry.unloadKg(conn.id(), kg);
         resourceRegistrar.notifyListChanged(conn);
-        return "unloaded dataset '" + dataset + "'";
+        return "unloaded kg '" + kg + "'";
     }
 
-    @Tool(description = "Load an existing data-root file or a remote http(s) URL (read-only) into a dataset")
+    public static final String DEFAULT_MANIFEST = "knowledge-graph.yaml";
+
+    /** The default manifest location: {@code knowledge-graph.yaml} in the server process's working directory. */
+    public static Path defaultManifestPath() {
+        return Path.of(DEFAULT_MANIFEST).toAbsolutePath().normalize();
+    }
+
+    /** Manifests default to the working directory; explicit paths resolve like graph files. */
+    private Path resolveManifest(String file) {
+        return file == null ? defaultManifestPath() : resolveFile(file);
+    }
+
+    /** A validated manifest argument: display name as given, resolved path, or an error message. */
+    private record ManifestTarget(String displayName, Path path, String error) {
+    }
+
+    private ManifestTarget manifestTarget(String file) {
+        var displayName = file == null ? DEFAULT_MANIFEST : file;
+        if (displayName.endsWith(".ttl")) {
+            return new ManifestTarget(displayName, null, "error: the manifest must not be a .ttl file: " + displayName);
+        }
+        return new ManifestTarget(displayName, resolveManifest(file), null);
+    }
+
+    @Tool(description = "Load all knowledge graphs from a manifest file (default: knowledge-graph.yaml in the working directory): each entry under 'knowledge-graphs' becomes a loaded kg. A kg that is already loaded is an error for that entry (unloadKg first to reload); other entries still load")
+    public String loadManifest(McpConnection conn,
+                               @ToolArg(description = "manifest file: path relative to the data root (absolute or ../-style paths also work); defaults to knowledge-graph.yaml in the working directory", required = false) String file) {
+        return guard("loadManifest", () -> loadManifest$impl(conn, file));
+    }
+
+    private String loadManifest$impl(McpConnection conn, String file) {
+        var target = manifestTarget(file);
+        if (target.error() != null) return target.error();
+        var manifestFile = target.displayName();
+        var path = target.path();
+        if (!exists(path)) return "no such manifest: " + manifestFile;
+        KgManifest manifest;
+        try {
+            manifest = KgManifestCodec.parse(readString(path));
+        } catch (KgManifestException e) {
+            return "invalid manifest " + manifestFile + ": " + e.getMessage();
+        } catch (java.io.IOException e) {
+            return "error: cannot read manifest " + manifestFile + ": " + e.getMessage();
+        }
+        // manifest entries are relative to the manifest file's own directory (URLs pass through)
+        var manifestDir = path.toAbsolutePath().normalize().getParent();
+        var lines = new ArrayList<String>();
+        for (var entry : manifest.knowledgeGraphs().entrySet()) {
+            lines.add(loadManifestEntry(conn, manifestDir, entry));
+        }
+        return lines.isEmpty() ? "manifest " + manifestFile + " contains no knowledge graphs" : String.join("\n", lines);
+    }
+
+    private String loadManifestEntry(McpConnection conn, Path manifestDir, Map.Entry<String, KgManifest.KgEntry> entry) {
+        var kgName = entry.getKey();
+        if (registry.getKg(conn.id(), kgName).isPresent()) {
+            return "error: kg '" + kgName + "' is already loaded (unloadKg '" + kgName + "' first to reload from the manifest)";
+        }
+        return loadKg$impl(conn, kgName, entry.getValue().files(), manifestDir);
+    }
+
+    @Tool(description = "Save this session's loaded knowledge graphs to a manifest file (default: knowledge-graph.yaml in the working directory) in the exact format loadManifest reads")
+    public String saveManifest(McpConnection conn,
+                               @ToolArg(description = "manifest file: path relative to the data root (absolute or ../-style paths also work); defaults to knowledge-graph.yaml in the working directory", required = false) String file) {
+        return guard("saveManifest", () -> saveManifest$impl(conn, file));
+    }
+
+    private String saveManifest$impl(McpConnection conn, String file) {
+        var target = manifestTarget(file);
+        if (target.error() != null) return target.error();
+        var manifestFile = target.displayName();
+        var path = target.path();
+        var manifestDir = path.toAbsolutePath().normalize().getParent();
+        var graphs = new TreeMap<String, KgManifest.KgEntry>();
+        for (var kgName : registry.listKgs(conn.id())) {
+            var kg = registry.getKg(conn.id(), kgName).orElseThrow();
+            var files = new ArrayList<String>();
+            // saved paths are relative to the manifest's own directory, so loadManifest resolves them back
+            for (var f : kg.files()) files.add(manifestDir.relativize(f.toAbsolutePath().normalize()).toString());
+            for (var r : kg.remotes()) files.add(r.uri().toString());
+            graphs.put(kgName, new KgManifest.KgEntry(files));
+        }
+        try {
+            writeString(path, KgManifestCodec.render(new KgManifest(graphs)));
+        } catch (java.io.IOException e) {
+            return "error: " + e.getMessage();
+        }
+        return "saved manifest " + manifestFile + " with " + graphs.size() + " kg(s)";
+    }
+
+    @Tool(description = "Load an existing data-root file or a remote http(s) URL (read-only) into a kg")
     public String loadFile(McpConnection conn,
-                           @ToolArg(description = "dataset name") String dataset,
+                           @ToolArg(description = "kg name") String kg,
                            @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file) {
-        return guard("loadFile", () -> loadFile$impl(conn, dataset, file));
+        return guard("loadFile", () -> loadFile$impl(conn, kg, file));
     }
 
-    private String loadFile$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String loadFile$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         if (isUrl(file)) {
             try {
-                knowledgeSet.get().addRemote(file);
+                graph.get().addRemote(file);
             } catch (RemoteFetchException e) {
                 return "error: " + e.getMessage();
             }
@@ -182,45 +292,45 @@ public class KgTools {
         }
         var path = resolveFile(file);
         if (!exists(path)) return "no such file: " + file;
-        knowledgeSet.get().loadFile(path);
-        resourceRegistrar.registerFile(conn, knowledgeSet.get(), path);
+        graph.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, graph.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
 
-    @Tool(description = "Unload a file from a dataset (the file stays on disk; a remote URL is simply forgotten)")
+    @Tool(description = "Unload a file from a kg (the file stays on disk; a remote URL is simply forgotten)")
     public String unloadFile(McpConnection conn,
-                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "kg name") String kg,
                              @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote file") String file) {
-        return guard("unloadFile", () -> unloadFile$impl(conn, dataset, file));
+        return guard("unloadFile", () -> unloadFile$impl(conn, kg, file));
     }
 
-    private String unloadFile$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String unloadFile$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         if (isUrl(file)) {
-            if (knowledgeSet.get().remote(file).isEmpty()) return "no such file: " + file;
-            knowledgeSet.get().unloadRemote(file);
+            if (graph.get().remote(file).isEmpty()) return "no such file: " + file;
+            graph.get().unloadRemote(file);
             resourceRegistrar.notifyListChanged(conn);
             return "ok";
         }
         var path = resolveFile(file);
-        knowledgeSet.get().unloadFile(path);
-        resourceRegistrar.unregisterFile(knowledgeSet.get(), path);
+        graph.get().unloadFile(path);
+        resourceRegistrar.unregisterFile(graph.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
 
-    @Tool(description = "Create a new empty Turtle file in the data root and load it into a dataset")
+    @Tool(description = "Create a new empty Turtle file in the data root and load it into a kg")
     public String createFile(McpConnection conn,
-                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "kg name") String kg,
                              @ToolArg(description = "file path relative to the data root") String file) {
-        return guard("createFile", () -> createFile$impl(conn, dataset, file));
+        return guard("createFile", () -> createFile$impl(conn, kg, file));
     }
 
-    private String createFile$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String createFile$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var path = resolveFile(file);
         if (exists(path)) return "already exists: " + file;
         try {
@@ -229,91 +339,91 @@ public class KgTools {
         } catch (java.io.IOException e) {
             return "error: " + e.getMessage();
         }
-        knowledgeSet.get().loadFile(path);
-        resourceRegistrar.registerFile(conn, knowledgeSet.get(), path);
+        graph.get().loadFile(path);
+        resourceRegistrar.registerFile(conn, graph.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
 
-    @Tool(description = "Delete a file from disk (writes a tombstone marker) and unload it from the dataset")
+    @Tool(description = "Delete a file from disk (writes a tombstone marker) and unload it from the kg")
     public String removeFile(McpConnection conn,
-                             @ToolArg(description = "dataset name") String dataset,
+                             @ToolArg(description = "kg name") String kg,
                              @ToolArg(description = "file path relative to the data root") String file) {
-        return guard("removeFile", () -> removeFile$impl(conn, dataset, file));
+        return guard("removeFile", () -> removeFile$impl(conn, kg, file));
     }
 
-    private String removeFile$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String removeFile$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var readOnly = readOnlyIfUrl(file);
         if (readOnly != null) return readOnly;
         var path = resolveFile(file);
         try {
-            knowledgeSet.get().removeFile(path, conn.id());
+            graph.get().removeFile(path, conn.id());
         } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
-        resourceRegistrar.unregisterFile(knowledgeSet.get(), path);
+        resourceRegistrar.unregisterFile(graph.get(), path);
         resourceRegistrar.notifyListChanged(conn);
         return "ok";
     }
 
-    @Tool(description = "List the files of a dataset")
-    public String listFiles(McpConnection conn, @ToolArg(description = "dataset name") String dataset) {
-        return guard("listFiles", () -> listFiles$impl(conn, dataset));
+    @Tool(description = "List the files of a kg")
+    public String listFiles(McpConnection conn, @ToolArg(description = "kg name") String kg) {
+        return guard("listFiles", () -> listFiles$impl(conn, kg));
     }
 
-    private String listFiles$impl(McpConnection conn, String dataset) {
-        return registry.getDataset(conn.id(), dataset)
-                .map(knowledgeSet -> {
+    private String listFiles$impl(McpConnection conn, String kg) {
+        return registry.getKg(conn.id(), kg)
+                .map(graph -> {
                     var names = new ArrayList<String>();
-                    knowledgeSet.files().stream()
+                    graph.files().stream()
                             .map(p -> store.root().toAbsolutePath().normalize().relativize(p).toString())
                             .forEach(names::add);
-                    knowledgeSet.remotes().stream().map(r -> r.uri().toString()).forEach(names::add);
+                    graph.remotes().stream().map(r -> r.uri().toString()).forEach(names::add);
                     return names.stream().sorted()
                             .reduce((a, b) -> a + "\n" + b)
                             .orElse("(empty)");
                 })
-                .orElse("no such dataset: " + dataset);
+                .orElse("no such kg: " + kg);
     }
 
-    @Tool(description = "Read a raw Turtle file of a dataset (local path relative to the data root, or http(s) URL of a remote file)")
+    @Tool(description = "Read a raw Turtle file of a kg (local path relative to the data root, or http(s) URL of a remote file)")
     public String readFile(McpConnection conn,
-                           @ToolArg(description = "dataset name") String dataset,
-                           @ToolArg(description = "file in the dataset: relative path or http(s) URL") String file) {
-        return guard("readFile", () -> readFile$impl(conn, dataset, file));
+                           @ToolArg(description = "kg name") String kg,
+                           @ToolArg(description = "file in the kg: relative path or http(s) URL") String file) {
+        return guard("readFile", () -> readFile$impl(conn, kg, file));
     }
 
-    private String readFile$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String readFile$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         if (isUrl(file)) {
-            return knowledgeSet.get().remote(file)
+            return graph.get().remote(file)
                     .map(r -> r.document().render())
                     .orElse("no such file: " + file);
         }
-        knowledgeSet.get().sync();
+        graph.get().sync();
         return store.load(resolveFile(file)).document().render();
     }
 
     private static final long QUERY_TIMEOUT_MS = 10_000;
     private static final int RESULT_CAP = 1_000;
 
-    @Tool(description = "Run a SPARQL query or UPDATE against a dataset. SELECT/ASK/CONSTRUCT/DESCRIBE are read-only; UPDATEs are replayed through the formatting-preserving tree mutations (removals from the file holding the triple, additions to the file holding the subject, else the first file)")
+    @Tool(description = "Run a SPARQL query or UPDATE against a kg. SELECT/ASK/CONSTRUCT/DESCRIBE are read-only; UPDATEs are replayed through the formatting-preserving tree mutations (removals from the file holding the triple, additions to the file holding the subject, else the first file)")
     public String sparql(McpConnection conn,
-                         @ToolArg(description = "dataset name") String dataset,
+                         @ToolArg(description = "kg name") String kg,
                          @ToolArg(description = "SPARQL query or update") String query) {
-        return guard("sparql", () -> sparql$impl(conn, dataset, query));
+        return guard("sparql", () -> sparql$impl(conn, kg, query));
     }
 
-    private String sparql$impl(McpConnection conn, String dataset, String query) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String sparql$impl(McpConnection conn, String kg, String query) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         try {
             UpdateFactory.create(query);
             try {
-                var outcome = knowledgeSet.get().applyUpdate(query);
+                var outcome = graph.get().applyUpdate(query);
                 return "ok: +" + outcome.added() + " / -" + outcome.removed() + " triples";
             } catch (FileConflictException e) {
                 return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
@@ -329,7 +439,7 @@ public class KgTools {
         } catch (QueryParseException e) {
             return "query error: " + e.getMessage();
         }
-        try (QueryExecution execution = QueryExecutionFactory.create(parsedQuery, knowledgeSet.get().toDataset())) {
+        try (QueryExecution execution = QueryExecutionFactory.create(parsedQuery, graph.get().toDataset())) {
             execution.getContext().set(ARQ.queryTimeout, QUERY_TIMEOUT_MS);
             if (parsedQuery.isSelectType()) return formatSelect(execution.execSelect());
             if (parsedQuery.isAskType()) return String.valueOf(execution.execAsk());
@@ -358,112 +468,112 @@ public class KgTools {
         return out.toString();
     }
 
-    @Tool(description = "Add a triple to a file of a dataset")
+    @Tool(description = "Add a triple to a file of a kg")
     public String addTriple(McpConnection conn,
-                            @ToolArg(description = "dataset name") String dataset,
-                            @ToolArg(description = "file in the dataset") String file,
+                            @ToolArg(description = "kg name") String kg,
+                            @ToolArg(description = "file in the kg") String file,
                             @ToolArg(description = "subject term, e.g. ex:s or <https://...>") String subject,
                             @ToolArg(description = "predicate term") String predicate,
                             @ToolArg(description = "object term") String object) {
-        return guard("addTriple", () -> addTriple$impl(conn, dataset, file, subject, predicate, object));
+        return guard("addTriple", () -> addTriple$impl(conn, kg, file, subject, predicate, object));
     }
 
-    private String addTriple$impl(McpConnection conn, String dataset, String file, String subject, String predicate, String object) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String addTriple$impl(McpConnection conn, String kg, String file, String subject, String predicate, String object) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var readOnly = readOnlyIfUrl(file);
         if (readOnly != null) return readOnly;
         try {
-            knowledgeSet.get().addTriple(resolveFile(file), subject, predicate, object);
+            graph.get().addTriple(resolveFile(file), subject, predicate, object);
             return "ok";
         } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
 
-    @Tool(description = "Remove a triple from a file of a dataset")
+    @Tool(description = "Remove a triple from a file of a kg")
     public String removeTriple(McpConnection conn,
-                               @ToolArg(description = "dataset name") String dataset,
-                               @ToolArg(description = "file in the dataset") String file,
+                               @ToolArg(description = "kg name") String kg,
+                               @ToolArg(description = "file in the kg") String file,
                                @ToolArg(description = "subject term") String subject,
                                @ToolArg(description = "predicate term") String predicate,
                                @ToolArg(description = "object term") String object) {
-        return guard("removeTriple", () -> removeTriple$impl(conn, dataset, file, subject, predicate, object));
+        return guard("removeTriple", () -> removeTriple$impl(conn, kg, file, subject, predicate, object));
     }
 
-    private String removeTriple$impl(McpConnection conn, String dataset, String file, String subject, String predicate, String object) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String removeTriple$impl(McpConnection conn, String kg, String file, String subject, String predicate, String object) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var readOnly = readOnlyIfUrl(file);
         if (readOnly != null) return readOnly;
         try {
-            var removed = knowledgeSet.get().removeTriple(resolveFile(file), subject, predicate, object);
+            var removed = graph.get().removeTriple(resolveFile(file), subject, predicate, object);
             return removed ? "ok" : "not found";
         } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
 
-    @Tool(description = "Canonicalize a Turtle file of a dataset: sort statement blocks and predicate-objects, normalize whitespace, keep comments")
+    @Tool(description = "Canonicalize a Turtle file of a kg: sort statement blocks and predicate-objects, normalize whitespace, keep comments")
     public String formatGraph(McpConnection conn,
-                              @ToolArg(description = "dataset name") String dataset,
-                              @ToolArg(description = "file in the dataset") String file,
+                              @ToolArg(description = "kg name") String kg,
+                              @ToolArg(description = "file in the kg") String file,
                               @ToolArg(description = "predicate terms in priority order; 'a' is always first, the rest follow alphabetically", required = false) List<String> predicateOrder) {
-        return guard("formatGraph", () -> formatGraph$impl(conn, dataset, file, predicateOrder));
+        return guard("formatGraph", () -> formatGraph$impl(conn, kg, file, predicateOrder));
     }
 
-    private String formatGraph$impl(McpConnection conn, String dataset, String file, List<String> predicateOrder) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String formatGraph$impl(McpConnection conn, String kg, String file, List<String> predicateOrder) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var readOnly = readOnlyIfUrl(file);
         if (readOnly != null) return readOnly;
         try {
-            knowledgeSet.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
+            graph.get().formatFile(resolveFile(file), predicateOrder == null ? List.of() : predicateOrder);
             return "ok";
         } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
 
-    @Tool(description = "Append a comment line at the end of a Turtle file of a dataset")
+    @Tool(description = "Append a comment line at the end of a Turtle file of a kg")
     public String addComment(McpConnection conn,
-                             @ToolArg(description = "dataset name") String dataset,
-                             @ToolArg(description = "file in the dataset") String file,
+                             @ToolArg(description = "kg name") String kg,
+                             @ToolArg(description = "file in the kg") String file,
                              @ToolArg(description = "comment text (without #)") String comment) {
-        return guard("addComment", () -> addComment$impl(conn, dataset, file, comment));
+        return guard("addComment", () -> addComment$impl(conn, kg, file, comment));
     }
 
-    private String addComment$impl(McpConnection conn, String dataset, String file, String comment) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String addComment$impl(McpConnection conn, String kg, String file, String comment) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         var readOnly = readOnlyIfUrl(file);
         if (readOnly != null) return readOnly;
         try {
-            knowledgeSet.get().addComment(resolveFile(file), comment);
+            graph.get().addComment(resolveFile(file), comment);
             return "ok";
         } catch (FileConflictException e) {
             return "CONFLICT: " + e.getMessage() + " — re-read the file and retry";
         }
     }
 
-    @Tool(description = "Validate a Turtle file of a dataset: parses it and reports statement/prefix counts, or the parse error")
+    @Tool(description = "Validate a Turtle file of a kg: parses it and reports statement/prefix counts, or the parse error")
     public String validateGraph(McpConnection conn,
-                                @ToolArg(description = "dataset name") String dataset,
-                                @ToolArg(description = "file in the dataset") String file) {
-        return guard("validateGraph", () -> validateGraph$impl(conn, dataset, file));
+                                @ToolArg(description = "kg name") String kg,
+                                @ToolArg(description = "file in the kg") String file) {
+        return guard("validateGraph", () -> validateGraph$impl(conn, kg, file));
     }
 
-    private String validateGraph$impl(McpConnection conn, String dataset, String file) {
-        var knowledgeSet = registry.getDataset(conn.id(), dataset);
-        if (knowledgeSet.isEmpty()) return "no such dataset: " + dataset;
+    private String validateGraph$impl(McpConnection conn, String kg, String file) {
+        var graph = registry.getKg(conn.id(), kg);
+        if (graph.isEmpty()) return "no such kg: " + kg;
         try {
             if (isUrl(file)) {
-                var doc = knowledgeSet.get().remote(file)
+                var doc = graph.get().remote(file)
                         .map(RemoteFile::document)
                         .orElseThrow(() -> new TurtleParseException("no such file: " + file));
                 return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
             }
-            knowledgeSet.get().sync();
+            graph.get().sync();
             var doc = store.load(resolveFile(file)).document();
             return "valid: " + doc.statements().size() + " statement(s), " + doc.directives().size() + " directive(s)";
         } catch (TurtleParseException e) {

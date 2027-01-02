@@ -57,6 +57,11 @@
             <artifactId>jena-arq</artifactId>
             <version>6.4.0</version>
         </dependency>
+        <!-- YAML for knowledge-graph.yaml manifests (version managed by the Quarkus BOM) -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit</artifactId>

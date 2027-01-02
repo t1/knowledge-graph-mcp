@@ -2,7 +2,7 @@ package test.unit;
 
 import dev.kg.store.FileConflictException;
 import dev.kg.store.GraphFileStore;
-import dev.kg.store.KnowledgeDataset;
+import dev.kg.store.KnowledgeGraph;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import static org.assertj.core.api.BDDAssertions.then;
 import static org.assertj.core.api.BDDAssertions.thenThrownBy;
 
-class KnowledgeDatasetTest {
+class KnowledgeGraphTest {
 
     @TempDir Path dir;
 
@@ -28,7 +28,7 @@ class KnowledgeDatasetTest {
     @Test void shouldMutateWhenSynced() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         set.sync();
 
         set.addTriple(file, "ex:s", "ex:q", "ex:u");
@@ -39,7 +39,7 @@ class KnowledgeDatasetTest {
     @Test void shouldConflictWhenFileChangedExternally() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         set.sync();
         Files.writeString(file, """
                 @prefix ex: <https://ex/> .
@@ -53,12 +53,12 @@ class KnowledgeDatasetTest {
     @Test void shouldBuildJenaDatasetFromFiles() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         set.sync();
 
-        var dataset = set.toDataset();
+        var kg = set.toDataset();
 
-        then(dataset.getDefaultModel().size()).isEqualTo(1);
+        then(kg.getDefaultModel().size()).isEqualTo(1);
     }
 
     @Test void shouldFormatFileWithPredicateOrder() throws Exception {
@@ -68,7 +68,7 @@ class KnowledgeDatasetTest {
                 ex:s ex:p ex:o ; a ex:Class .
                 """);
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         set.sync();
 
         set.formatFile(file, java.util.List.of());
@@ -82,7 +82,7 @@ class KnowledgeDatasetTest {
     @Test void shouldConflictFormatWhenFileChangedExternally() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         set.sync();
         Files.writeString(file, "@prefix ex: <https://ex/> .\nex:s ex:p ex:changed .\n");
 
@@ -93,7 +93,7 @@ class KnowledgeDatasetTest {
     @Test void shouldFireChangeListenerOnExternalChange() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         var fired = new java.util.ArrayList<Path>();
         set.setChangeListener(fired::add);
         set.sync();
@@ -107,7 +107,7 @@ class KnowledgeDatasetTest {
     @Test void shouldFireChangeListenerAfterOwnMutation() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var set = new KnowledgeDataset("s1", store, file);
+        var set = new KnowledgeGraph("s1", store, file);
         var fired = new java.util.ArrayList<Path>();
         set.setChangeListener(fired::add);
         set.sync();
@@ -120,7 +120,7 @@ class KnowledgeDatasetTest {
     @Test void shouldDropFileOnSyncWhenTombstoned() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var ds = new KnowledgeDataset("s1", store, file);
+        var ds = new KnowledgeGraph("s1", store, file);
         var fired = new java.util.ArrayList<Path>();
         ds.setChangeListener(fired::add);
         ds.sync();
@@ -135,7 +135,7 @@ class KnowledgeDatasetTest {
     @Test void shouldUnloadAndLoadFile() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var ds = new KnowledgeDataset("s1", store, file);
+        var ds = new KnowledgeGraph("s1", store, file);
         ds.sync();
 
         ds.unloadFile(file);
@@ -151,19 +151,19 @@ class KnowledgeDatasetTest {
                 ex:r ex:p ex:o .
                 """)) {
             var store = new GraphFileStore(dir);
-            var set = new KnowledgeDataset("s1", store, file);
+            var set = new KnowledgeGraph("s1", store, file);
             set.addRemote(server.url("/remote.ttl"));
 
-            var dataset = set.toDataset();
+            var kg = set.toDataset();
 
-            then(dataset.getDefaultModel().size()).isEqualTo(2);
+            then(kg.getDefaultModel().size()).isEqualTo(2);
         }
     }
 
     @Test void shouldRemoveFileWithConflictCheck() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);
-        var ds = new KnowledgeDataset("s1", store, file);
+        var ds = new KnowledgeGraph("s1", store, file);
         ds.sync();
         Files.writeString(file, "ex:s ex:p ex:external .\n"); // stale now
 

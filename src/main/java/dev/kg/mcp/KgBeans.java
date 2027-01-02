@@ -13,13 +13,13 @@ public class KgBeans {
 
     @Produces
     @ApplicationScoped
-    GraphFileStore graphFileStore(@ConfigProperty(name = "kg.data.root", defaultValue = "data") String root) {
+    GraphFileStore graphFileStore(@ConfigProperty(name = "kg.data.root", defaultValue = ".") String root) {
         return new GraphFileStore(Path.of(root));
     }
 
     @Produces
     @ApplicationScoped
-    DatasetRegistry setRegistry() {
-        return new DatasetRegistry();
+    KgRegistry kgRegistry() {
+        return new KgRegistry();
     }
 }

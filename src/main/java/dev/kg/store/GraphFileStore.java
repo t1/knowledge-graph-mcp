@@ -124,7 +124,7 @@ public class GraphFileStore {
         }
     }
 
-    /** In-process lock for a file, shared by all sets in this server process. */
+    /** In-process lock for a file, shared by all kgs in this server process. */
     public ReentrantLock lockFor(Path file) {
         return locks.computeIfAbsent(normalize(file), _ -> new ReentrantLock());
     }
