@@ -292,6 +292,106 @@ class KnowledgeGraphTest {
         }
     }
 
+    @Test void shouldFollowAlternateTurtleLinkFromHtmlLandingPage() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.servingRaw(Map.of(
+                "/", base -> FakeTtlServer.Served.html("""
+                        <!DOCTYPE html>
+                        <html><head>
+                        <link rel="alternate" type="text/turtle" href="%s/onto.ttl" title="ontology" />
+                        </head><body>landing</body></html>
+                        """.formatted(base)),
+                "/onto.ttl", base -> FakeTtlServer.Served.turtle("""
+                        @prefix ex: <https://ex/> .
+                        ex:o ex:p ex:v .
+                        """)))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/"));
+
+            then(kg.remotes()).hasSize(1);
+            then(kg.remotes().getFirst().uri().toString()).endsWith("/onto.ttl");
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(2);
+        }
+    }
+
+    @Test void shouldLoadAllTurtleAnchorLinksWhenNoAlternateLink() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.servingRaw(Map.of(
+                "/", base -> FakeTtlServer.Served.html("""
+                        <html><body>
+                        <a href="%s/a.ttl">strategic</a>
+                        <a href="/b.ttl">tactical</a>
+                        </body></html>
+                        """.formatted(base)),
+                "/a.ttl", base -> FakeTtlServer.Served.turtle("@prefix ex: <https://ex/> . ex:a ex:p ex:o ."),
+                "/b.ttl", base -> FakeTtlServer.Served.turtle("@prefix ex: <https://ex/> . ex:b ex:p ex:o .")))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/"));
+
+            then(kg.remotes()).hasSize(2);
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(3);
+        }
+    }
+
+    @Test void shouldFailWhenHtmlPageHasNoTurtleLinks() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.servingRaw(Map.of(
+                "/", base -> FakeTtlServer.Served.html("<html><body>no graphs here</body></html>")))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            thenThrownBy(() -> kg.addRemote(server.url("/")))
+                    .isInstanceOf(RemoteFetchException.class)
+                    .hasMessageContaining("no Turtle");
+        }
+    }
+
+    @Test void shouldFollowContentNegotiationRedirect() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.servingRaw(Map.of(
+                "/onto", base -> FakeTtlServer.Served.redirect(base + "/real.ttl"),
+                "/real.ttl", base -> FakeTtlServer.Served.turtle("""
+                        @prefix ex: <https://ex/> .
+                        ex:o ex:p ex:v .
+                        """)))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/onto"));
+
+            then(kg.remotes()).hasSize(1);
+            // the remote keeps the requested URL, not the post-redirect one
+            then(kg.remotes().getFirst().uri().toString()).endsWith("/onto");
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(2);
+        }
+    }
+
+    @Test void shouldFollowRedirectWhenServerNegotiatesTurtleViaAcceptHeader() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.servingReq(Map.of(
+                // w3id-style content negotiation: 303 to the TTL only for turtle-capable clients
+                "/onto", req -> req.accept() != null && req.accept().contains("text/turtle")
+                        ? FakeTtlServer.Served.redirect(req.base() + "/onto.ttl")
+                        : FakeTtlServer.Served.html("<html><body>landing</body></html>"),
+                "/onto.ttl", req -> FakeTtlServer.Served.turtle("""
+                        @prefix ex: <https://ex/> .
+                        ex:o ex:p ex:v .
+                        """)))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/onto"));
+
+            then(kg.remotes()).hasSize(1);
+            then(kg.remotes().getFirst().uri().toString()).endsWith("/onto");
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(2);
+        }
+    }
+
     @Test void shouldRemoveFileWithConflictCheck() throws Exception {
         var file = writeGraph();
         var store = new GraphFileStore(dir);

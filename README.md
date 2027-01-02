@@ -20,12 +20,16 @@ graphs stored as human-editable Turtle files.
   <https://w3id.org/ddd-knowledge-graph/>). Fetched once at load time via `HttpClient`
   and kept as a read-only snapshot: it participates in `readFile`/`listFiles`/`sparql`/
   `validateGraph`, but all mutating tools (`addTriple`, `removeTriple`, `formatGraph`,
-  `addComment`, `removeFile`) reject it with a `read-only` message. `owl:imports`
-  statements in a remote file are followed recursively (cycle-safe). Loads are guarded
+  `addComment`, `removeFile`) reject it with a `read-only` message. Requests send
+  `Accept: text/turtle` (content-negotiating servers redirect to the file); if the URL
+  returns an HTML landing page instead (e.g. <https://w3id.org/ddd-knowledge-graph/>),
+  its Turtle links are followed — `<link rel="alternate" type="text/turtle">` first,
+  otherwise `<a href="*.ttl">` anchors. `owl:imports` in fetched documents are followed
+  recursively as well; everything is cycle-safe via a visited set. Loads are guarded
   by two limits, both exposed as optional args on `loadKg`/`loadFile`: at most
-  `maxRemoteFiles` (default 100) files per URL including transitive imports, and at most
-  `maxRemoteFileBytes` (default 10 MB) per fetched file (checked against Content-Length
-  and enforced while streaming).
+  `maxRemoteFiles` (default 100) resources per URL including transitive imports and
+  HTML links, and at most `maxRemoteFileBytes` (default 10 MB) per fetched response
+  (checked against Content-Length and enforced while streaming).
 - Jena is used only as a read-only SPARQL engine over a model built *from* our parsed
   trees — it never parses file text itself.
 
