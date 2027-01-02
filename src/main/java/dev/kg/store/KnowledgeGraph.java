@@ -57,9 +57,14 @@ public class KnowledgeGraph {
         return remotes;
     }
 
-    /** Fetches a remote Turtle file from a URL and adds it to this kg (read-only). */
+    /** Fetches with the loader's default limits. See {@link #addRemote(String, int, long)}. */
     public void addRemote(String url) {
-        remotes.add(store.loadUrl(url));
+        remotes.addAll(store.loadUrl(url));
+    }
+
+    /** Fetches a remote Turtle file from a URL, following owl:imports recursively, and adds them to this kg (read-only). */
+    public void addRemote(String url, int maxFiles, long maxBytes) {
+        remotes.addAll(store.loadUrl(url, maxFiles, maxBytes));
     }
 
     /** Finds a remote file of this kg by its URL. */

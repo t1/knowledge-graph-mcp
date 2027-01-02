@@ -7,6 +7,7 @@ import dev.kg.manifest.KgManifestException;
 import dev.kg.store.GraphFileStore;
 import dev.kg.store.RemoteFetchException;
 import dev.kg.store.RemoteFile;
+import dev.kg.store.UrlGraphLoader;
 import dev.kg.turtle.TurtleParseException;
 import io.quarkiverse.mcp.server.McpConnection;
 import io.quarkiverse.mcp.server.Tool;
@@ -126,18 +127,31 @@ public class KgTools {
         return isUrl(file) ? "read-only: cannot modify remote file " + file : null;
     }
 
-    @Tool(description = "Create (load) a new kg from graph files (paths relative to the data root, or http(s) URLs for read-only remote files)")
+    @Tool(description = "Create (load) a new kg from graph files (paths relative to the data root, or http(s) URLs for read-only remote files; remote owl:imports are fetched recursively)")
     public String loadKg(McpConnection conn,
                             @ToolArg(description = "name of the kg") String name,
-                            @ToolArg(description = "graph files in the kg: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs") List<String> files) {
-        return guard("loadKg", () -> loadKg$impl(conn, name, files));
+                            @ToolArg(description = "graph files in the kg: paths relative to the data root (absolute or ../-style paths also work) or http(s) URLs (owl:imports are followed recursively)") List<String> files,
+                            @ToolArg(description = "max remote files fetched per URL including transitive owl:imports; default 100", required = false) Integer maxRemoteFiles,
+                            @ToolArg(description = "max size in bytes of a single fetched remote file; default 10485760 (10 MB)", required = false) Long maxRemoteFileBytes) {
+        return guard("loadKg", () -> loadKg$impl(conn, name, files, maxRemoteFiles, maxRemoteFileBytes));
     }
 
-    private String loadKg$impl(McpConnection conn, String name, List<String> files) {
-        return loadKg$impl(conn, name, files, store.root());
+    /** Convenience overload with default remote limits (not an MCP tool). */
+    public String loadKg(McpConnection conn, String name, List<String> files) {
+        return loadKg(conn, name, files, null, null);
+    }
+
+    private String loadKg$impl(McpConnection conn, String name, List<String> files, Integer maxRemoteFiles, Long maxRemoteFileBytes) {
+        return loadKg$impl(conn, name, files, store.root(), maxRemoteFiles, maxRemoteFileBytes);
     }
 
     private String loadKg$impl(McpConnection conn, String name, List<String> files, Path base) {
+        return loadKg$impl(conn, name, files, base, null, null);
+    }
+
+    private String loadKg$impl(McpConnection conn, String name, List<String> files, Path base, Integer maxRemoteFiles, Long maxRemoteFileBytes) {
+        var maxFiles = maxRemoteFiles != null ? maxRemoteFiles : UrlGraphLoader.DEFAULT_MAX_FILES;
+        var maxBytes = maxRemoteFileBytes != null ? maxRemoteFileBytes : UrlGraphLoader.DEFAULT_MAX_FILE_BYTES;
         var paths = new ArrayList<Path>();
         for (var file : files) {
             if (isUrl(file)) continue;
@@ -149,7 +163,7 @@ public class KgTools {
         for (var url : files) {
             if (!isUrl(url)) continue;
             try {
-                kg.addRemote(url);
+                kg.addRemote(url, maxFiles, maxBytes);
             } catch (RemoteFetchException e) {
                 registry.unloadKg(conn.id(), name);
                 return "error: " + e.getMessage();
@@ -274,16 +288,25 @@ public class KgTools {
     @Tool(description = "Load an existing data-root file or a remote http(s) URL (read-only) into a kg")
     public String loadFile(McpConnection conn,
                            @ToolArg(description = "kg name") String kg,
-                           @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file) {
-        return guard("loadFile", () -> loadFile$impl(conn, kg, file));
+                           @ToolArg(description = "file path relative to the data root, or http(s) URL of a remote Turtle file") String file,
+                           @ToolArg(description = "max remote files fetched for the URL including transitive owl:imports; default 100", required = false) Integer maxRemoteFiles,
+                           @ToolArg(description = "max size in bytes of a single fetched remote file; default 10485760 (10 MB)", required = false) Long maxRemoteFileBytes) {
+        return guard("loadFile", () -> loadFile$impl(conn, kg, file, maxRemoteFiles, maxRemoteFileBytes));
     }
 
-    private String loadFile$impl(McpConnection conn, String kg, String file) {
+    /** Convenience overload with default remote limits (not an MCP tool). */
+    public String loadFile(McpConnection conn, String kg, String file) {
+        return loadFile(conn, kg, file, null, null);
+    }
+
+    private String loadFile$impl(McpConnection conn, String kg, String file, Integer maxRemoteFiles, Long maxRemoteFileBytes) {
         var graph = registry.getKg(conn.id(), kg);
         if (graph.isEmpty()) return "no such kg: " + kg;
         if (isUrl(file)) {
+            var maxFiles = maxRemoteFiles != null ? maxRemoteFiles : UrlGraphLoader.DEFAULT_MAX_FILES;
+            var maxBytes = maxRemoteFileBytes != null ? maxRemoteFileBytes : UrlGraphLoader.DEFAULT_MAX_FILE_BYTES;
             try {
-                graph.get().addRemote(file);
+                graph.get().addRemote(file, maxFiles, maxBytes);
             } catch (RemoteFetchException e) {
                 return "error: " + e.getMessage();
             }

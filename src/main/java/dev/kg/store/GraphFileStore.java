@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -33,9 +34,14 @@ public class GraphFileStore {
         this.root = root;
     }
 
-    /** Fetches and parses a remote Turtle file (read-only, not backed by a local file). */
-    public RemoteFile loadUrl(String url) {
+    /** Fetches with the loader's default limits. See {@link #loadUrl(String, int, long)}. */
+    public List<RemoteFile> loadUrl(String url) {
         return urlLoader.fetch(url);
+    }
+
+    /** Fetches and parses a remote Turtle file plus its transitive owl:imports (read-only, not backed by local files). */
+    public List<RemoteFile> loadUrl(String url, int maxFiles, long maxBytes) {
+        return urlLoader.fetch(url, maxFiles, maxBytes);
     }
 
     public Path root() {

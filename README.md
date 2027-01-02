@@ -20,7 +20,12 @@ graphs stored as human-editable Turtle files.
   <https://w3id.org/ddd-knowledge-graph/>). Fetched once at load time via `HttpClient`
   and kept as a read-only snapshot: it participates in `readFile`/`listFiles`/`sparql`/
   `validateGraph`, but all mutating tools (`addTriple`, `removeTriple`, `formatGraph`,
-  `addComment`, `removeFile`) reject it with a `read-only` message.
+  `addComment`, `removeFile`) reject it with a `read-only` message. `owl:imports`
+  statements in a remote file are followed recursively (cycle-safe). Loads are guarded
+  by two limits, both exposed as optional args on `loadKg`/`loadFile`: at most
+  `maxRemoteFiles` (default 100) files per URL including transitive imports, and at most
+  `maxRemoteFileBytes` (default 10 MB) per fetched file (checked against Content-Length
+  and enforced while streaming).
 - Jena is used only as a read-only SPARQL engine over a model built *from* our parsed
   trees — it never parses file text itself.
 
@@ -29,7 +34,7 @@ graphs stored as human-editable Turtle files.
 | Tool | Description |
 |---|---|
 | `listKgs` | list this session's knowledge graphs |
-| `loadKg` | load a kg from existing files (paths relative to the data root; absolute and `../`-style paths also work; missing files are reported as `no such file: ...`), or http(s) URLs for read-only remote files |
+| `loadKg` | load a kg from existing files (paths relative to the data root; absolute and `../`-style paths also work; missing files are reported as `no such file: ...`), or http(s) URLs for read-only remote files (`owl:imports` followed recursively); optional `maxRemoteFiles` (default 100) and `maxRemoteFileBytes` (default 10 MB) guard remote fetches |
 | `unloadKg` | unload a kg from this session (files on disk untouched) |
 | `loadManifest` / `saveManifest` | load all kgs from / save this session's kgs to a `knowledge-graph.yaml` manifest (`knowledge-graphs.<name>.files: [...]`; default: `knowledge-graph.yaml` in the working directory; must never be a `.ttl` file) |
 | `listFiles` | list files of a kg (local paths and remote URLs) |

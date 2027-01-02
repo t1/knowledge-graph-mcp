@@ -3,11 +3,13 @@ package test.unit;
 import dev.kg.store.FileConflictException;
 import dev.kg.store.GraphFileStore;
 import dev.kg.store.KnowledgeGraph;
+import dev.kg.store.RemoteFetchException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.assertj.core.api.BDDAssertions.then;
 import static org.assertj.core.api.BDDAssertions.thenThrownBy;
@@ -157,6 +159,136 @@ class KnowledgeGraphTest {
             var kg = set.toDataset();
 
             then(kg.getDefaultModel().size()).isEqualTo(2);
+        }
+    }
+
+    @Test void shouldFollowOwlImportsWhenAddingRemote() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/a.ttl", base -> """
+                        @prefix ex: <https://ex/> .
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/onto> owl:imports <%s/b.ttl> .
+                        ex:a ex:p ex:o .
+                        """.formatted(base),
+                "/b.ttl", base -> """
+                        @prefix ex: <https://ex/> .
+                        ex:b ex:p ex:o .
+                        """))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/a.ttl"));
+
+            then(kg.remotes()).hasSize(2);
+            // local file + a.ttl (import + data triple) + b.ttl
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(4);
+        }
+    }
+
+    @Test void shouldFollowOwlImportsTransitively() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/a.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/a> owl:imports <%s/b.ttl> .
+                        """.formatted(base),
+                "/b.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/b> owl:imports <%s/c.ttl> .
+                        """.formatted(base),
+                "/c.ttl", base -> """
+                        @prefix ex: <https://ex/> .
+                        ex:c ex:p ex:o .
+                        """))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/a.ttl"));
+
+            then(kg.remotes()).hasSize(3);
+            // local file + a.ttl (import) + b.ttl (import) + c.ttl (data triple)
+            then(kg.toDataset().getDefaultModel().size()).isEqualTo(4);
+        }
+    }
+
+    @Test void shouldNotLoopOnImportCycles() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/a.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/a> owl:imports <%s/b.ttl> .
+                        """.formatted(base),
+                "/b.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/b> owl:imports <%s/a.ttl> .
+                        """.formatted(base)))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            kg.addRemote(server.url("/a.ttl"));
+
+            then(kg.remotes()).hasSize(2);
+        }
+    }
+
+    @Test void shouldFailClearlyWhenImportTargetIsMissing() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/a.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/a> owl:imports <%s/missing.ttl> .
+                        """.formatted(base)))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            thenThrownBy(() -> kg.addRemote(server.url("/a.ttl")))
+                    .isInstanceOf(RemoteFetchException.class)
+                    .hasMessageContaining("/missing.ttl");
+        }
+    }
+
+    @Test void shouldRespectMaxFilesParameterOnImports() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/a.ttl", base -> """
+                        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                        <https://ex/a> owl:imports <%s/b.ttl> .
+                        """.formatted(base),
+                "/b.ttl", base -> """
+                        @prefix ex: <https://ex/> .
+                        ex:b ex:p ex:o .
+                        """))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            thenThrownBy(() -> kg.addRemote(server.url("/a.ttl"), 1, 1024 * 1024))
+                    .isInstanceOf(RemoteFetchException.class)
+                    .hasMessageContaining("owl:imports");
+
+            var kg2 = new KnowledgeGraph("s2", store, file);
+            kg2.addRemote(server.url("/a.ttl"), 10, 1024 * 1024);
+            then(kg2.remotes()).hasSize(2);
+        }
+    }
+
+    @Test void shouldRejectOversizedRemoteFile() throws Exception {
+        var file = writeGraph();
+        try (var server = FakeTtlServer.serving(Map.of(
+                "/big.ttl", base -> """
+                        @prefix ex: <https://ex/> .
+                        ex:b ex:p ex:o .
+                        """))) {
+            var store = new GraphFileStore(dir);
+            var kg = new KnowledgeGraph("s1", store, file);
+
+            thenThrownBy(() -> kg.addRemote(server.url("/big.ttl"), 100, 10))
+                    .isInstanceOf(RemoteFetchException.class)
+                    .hasMessageContaining("larger than");
+
+            var kg2 = new KnowledgeGraph("s2", store, file);
+            kg2.addRemote(server.url("/big.ttl"), 100, 1024 * 1024);
+            then(kg2.remotes()).hasSize(1);
         }
     }
 
